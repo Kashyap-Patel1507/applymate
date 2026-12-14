@@ -1,0 +1,121 @@
+import pytest
+
+from applymate.classify import (classify, classify_job_type, classify_seniority, detect_credentials,
+                                detect_flags, detect_term, grad_eligibility, parse_location, parse_pay,
+                                years_of_experience)
+from applymate.models import RawJob
+
+
+def raw(title, body="", **kw):
+    return RawJob(source="t", company="Co", board_key="t:co:x", external_id="1", title=title, url="u",
+                  description_text=body, **kw)
+
+
+@pytest.mark.parametrize("title,hint,body,expected", [
+    ("Software Developer Co-op (Summer 2027)", "Full time", "", "co-op"),
+    ("Data Analyst Intern", None, "", "internship"),
+    ("Summer Student - Parks", None, "", "internship"),
+    ("New Grad Software Engineer", None, "", "new-grad"),
+    ("Seasonal Retail Associate", None, "", "seasonal"),
+    ("Registered Nurse - Temporary Full-Time", None, "", "temporary"),
+    ("Project Coordinator (12-month contract)", None, "", "contract"),
+    ("Personal Support Worker - Casual", None, "", "casual"),
+    ("Cashier", "Part time", "", "part-time"),
+    ("Accountant", None, "This is a permanent full-time position.", "full-time"),
+    ("Analyst", "Full time", "This co-op work term runs for 4 months.", "co-op"),
+    ("Analyst", None, "This is a 12-month contract position.", "contract"),
+])
+def test_job_type(title, hint, body, expected):
+    assert classify_job_type(title, hint, body) == expected
+
+
+@pytest.mark.parametrize("title,jt,yoe,expected", [
+    ("Software Engineering Intern", "internship", None, "student"),
+    ("Director, Finance", "full-time", None, "director+"),
+    ("Store Manager", "full-time", None, "manager"),
+    ("Senior Data Engineer", "full-time", None, "senior"),
+    ("Junior Developer", "full-time", None, "junior"),
+    ("Analyst", "full-time", 5, "intermediate"),
+    ("Analyst", "full-time", 0, "entry"),
+    ("New Grad Analyst", "new-grad", None, "entry"),
+    ("Account Manager", "full-time", 2, "junior"),
+])
+def test_seniority(title, jt, yoe, expected):
+    assert classify_seniority(title, jt, yoe, None) == expected
+
+
+@pytest.mark.parametrize("title,body,expected", [
+    ("Registered Practical Nurse", "Provide patient care. CNO registration required.", "healthcare-nursing"),
+    ("Electrician Apprentice", "309A apprenticeship, WHMIS", "skilled-trades"),
+    ("Data Analyst", "SQL, Power BI dashboards", "data-analytics"),
+    ("Line Cook", "Food handler certificate", "hospitality-food"),
+    ("Forklift Operator", "warehouse shipping receiving", "logistics-warehouse-transport"),
+    ("Early Childhood Educator", "RECE in good standing", "education-childcare"),
+    ("Policy Analyst", "Ontario Public Service ministry", "government-public-service"),
+    ("Pharmacy Assistant", "dispensing prescriptions", "allied-health-pharmacy"),
+    ("Mechanical Engineer", "SolidWorks, GD&T, P.Eng", "engineering"),
+    ("Payroll Administrator", "general ledger", "finance-accounting"),
+    ("Mystery role", "", "other"),
+])
+def test_field(fields, title, body, expected):
+    assert classify(raw(title, body), fields).field == expected
+
+
+def test_term_detection():
+    assert detect_term("Co-op Student - Fall 2027", "", "co-op") == ("2027-09", [])
+    assert detect_term("Engineering Intern", "This is a 4, 8 or 12 month internship starting January 2027.",
+                       "internship") == ("2027-01", [4, 8, 12])
+    assert detect_term("Analyst Co-op", "Work term: May 2027 (8 months). Posted Nov 2026.", "co-op") == ("2027-05", [8])
+    assert detect_term("Analyst", "3 years of experience", "full-time") == (None, [])
+
+
+def test_licence_detection_and_requiredness():
+    found = {c["name"]: c for c in detect_credentials(
+        "Must hold a valid Red Seal certificate. Valid G licence required. WHMIS training is an asset. "
+        "P.Eng designation required. Secret level security clearance is mandatory. "
+        "Food Handler certification preferred. Forklift certification required.")}
+    assert found["Red Seal"]["required"] and found["G licence"]["required"] and found["P.Eng"]["required"]
+    assert found["Security clearance"]["required"] and found["Forklift"]["required"]
+    assert not found["WHMIS"]["required"] and not found["Food Handler"]["required"]
+    assert "Red Seal" in found["Red Seal"]["sentence"]
+
+
+def test_flags_and_grad_eligibility():
+    text = ("Candidates must be returning to school following the work term. Bilingualism (English and French) "
+            "is required. You must have your own vehicle. Rotating night shifts. This is a unionized position "
+            "(CUPE Local 1). Must be a Canadian citizen.")
+    flags = {f["flag"] for f in detect_flags(text)}
+    assert {"return_to_school", "french_required", "own_vehicle", "shift_night", "union",
+            "citizenship_required"} <= flags
+    assert grad_eligibility("co-op", text, detect_flags(text)) == "undergrad_only"
+    assert grad_eligibility("internship", "Open to recent graduates within 12 months.", []) == "grad_ok"
+    assert grad_eligibility("internship", "Great team.", []) == "unclear"
+    assert grad_eligibility("full-time", "", []) is None
+
+
+def test_pay_and_yoe():
+    assert parse_pay("Hourly rate: $18.50 – $21.00 per hour")["period"] == "hour"
+    p = parse_pay("The base salary range for this role is $72,000 to $90,000 annually.")
+    assert (p["min"], p["max"], p["period"]) == (72000, 90000, "year")
+    assert parse_pay("We raised $50 million in funding") is None
+    assert years_of_experience("3-5 years of experience in retail; 2+ years supervisory experience") == 2
+
+
+@pytest.mark.parametrize("s,city,prov,country,remote", [
+    ("Toronto, ON", "Toronto", "ON", "Canada", False),
+    ("Remote - Canada", None, None, "Canada", True),
+    ("Windsor, Ontario", "Windsor", "ON", "Canada", False),
+    ("Windsor", None, None, None, False),            # ambiguous without province
+    ("Seattle, WA", None, None, "United States", False),
+    ("Montréal, Québec", "Montreal", "QC", "Canada", False),
+    ("Hybrid - Vancouver, BC", "Vancouver", "BC", "Canada", False),
+])
+def test_location(s, city, prov, country, remote):
+    loc = parse_location(s)
+    assert (loc.city, loc.province, loc.country, loc.remote) == (city, prov, country, remote)
+
+
+def test_work_mode(fields):
+    assert classify(raw("Analyst", "This is a hybrid role, 3 days a week in office.", locations=["Toronto, ON"]), fields).work_mode == "hybrid"
+    assert classify(raw("Analyst", "", locations=["Remote (Canada)"]), fields).work_mode == "remote"
+    assert classify(raw("Analyst", "", locations=["Calgary, AB"]), fields).work_mode == "on-site"

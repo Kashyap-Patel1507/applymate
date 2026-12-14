@@ -1,0 +1,39 @@
+# FICTIONAL example (trades layout).
+contact:
+  name: Sam Rivera
+  email: sam.rivera@example.com
+  phone: 905-555-0177
+  city: Hamilton
+  province: ON
+summary: Third-year 309A electrical apprentice with industrial and commercial installation experience.
+licences_certifications:
+  - {name: 309A Construction and Maintenance Electrician apprentice (Level 3), issuer: Skilled Trades Ontario}
+  - {name: Working at Heights, date: 2024-03}
+  - {name: WHMIS, date: 2024-03}
+  - {name: G licence}
+tools_equipment: [conduit benders, multimeters, scissor lifts, power tools, Fluke testers]
+skills:
+  Trade: [conduit installation, panel wiring, troubleshooting, blueprint reading, Ontario Electrical Safety Code]
+experience:
+  - title: Electrical Apprentice
+    company: Example Electric Ltd.
+    city: Hamilton, ON
+    start: 2023-04
+    end: present
+    bullets:
+      - Installed and terminated conduit and wiring for 3 commercial retail fit-outs
+      - Troubleshot motor control circuits with a journeyperson on an industrial site
+      - Read blueprints to lay out receptacles and lighting circuits
+  - title: General Labourer
+    company: Example Construction
+    city: Hamilton, ON
+    start: 2021-06
+    end: 2023-03
+    bullets:
+      - Supported framing and site clean-up while following site safety plans
+education:
+  - credential: Electrical Techniques Pre-Apprenticeship
+    school: Example College
+    city: Hamilton, ON
+    start: 2022-09
+    end: 2023-04

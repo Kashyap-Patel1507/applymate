@@ -1,0 +1,39 @@
+# Tests on every push / pull request, then check that the server image builds.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System libraries for PDF rendering
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q
+
+  image:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build server image
+        run: docker build -t applymate:ci .
+      - name: Smoke test (starts, answers /healthz)
+        run: |
+          docker run -d --name am -e APPLYMATE_HOSTED=1 -e APPLYMATE_SECRET_KEY=ci-only-not-a-secret-ci-only-not-a-secret \
+            -p 8000:8000 applymate:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/healthz && exit 0; sleep 2; done
+          docker logs am; exit 1

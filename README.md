@@ -1,0 +1,312 @@
+# ApplyMate
+
+Find Canadian job openings of every type and field straight from employers' own applicant-tracking
+systems (Workday, Greenhouse, Lever, Ashby, SmartRecruiters, iCIMS, SuccessFactors, Taleo, Oracle,
+Workable, BambooHR, Jobvite, ADP, Dayforce, UKG, Eightfold, plus JSON-LD career pages). For each
+job you get the **direct apply link** and, on request, an **ATS-optimised, keyword-targeted resume
+and cover letter (PDF)**. Several people can use one install, each with their own profile.
+
+* Co-op, internship, new-grad, summer student, full-time, part-time, contract, temporary,
+  seasonal and casual jobs, in tech, healthcare, trades, retail, hospitality, government,
+  education, finance, logistics and more (27 fields in `fields.yaml`).
+* Seed list of 486 Canadian employers (`companies.yaml`) with every board per company (corporate,
+  early-talent, retail, clinical…). Each identifier was checked with one live request;
+  unverified ones are marked `verified: false` with the reason.
+* Polite fetching: respects robots.txt, 1 request/second per host, exponential backoff,
+  `Retry-After`, a generic user agent. It never logs in, never solves captchas, and reads
+  public endpoints only.
+* Strict honesty: resumes and cover letters contain **only** facts from your
+  `master_resume.yaml`. Requirements you don't meet go to a "gaps" list in `match_notes.md`,
+  never into the documents.
+
+---
+
+## 1. Setup
+
+Requires Python 3.10+ (3.12 recommended). WeasyPrint needs Pango (`brew install pango` on macOS,
+`apt install libpango-1.0-0 libpangoft2-1.0-0` on Debian/Ubuntu). If WeasyPrint can't load, the
+builder falls back to Playwright (`pip install playwright && playwright install chromium`).
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e .
+cp .env.example .env          # optional: ANTHROPIC_API_KEY, SMTP/Telegram/Discord settings
+pytest -q                     # all tests use saved sample responses, no network
+```
+
+`.env`, `profiles/`, `data/`, `logs/` and `users.yaml` are git-ignored, so nobody's resume,
+tracker or personal data is ever committed.
+
+## 2. Profiles (one per person)
+
+```bash
+applymate profile create "Jordan Lee" --email jordan@example.com --city Windsor
+applymate profile create "Alex Morgan" --from-resume ~/Downloads/alex_resume.pdf   # auto-fill
+applymate profile list
+```
+
+Each person gets `profiles/<id>/`:
+
+| file | what it is |
+|---|---|
+| `profile.yaml` | preferences: job types, seniority, fields, target titles, skills, licences, student term info, locations / commute, work mode, minimum pay, languages, eligibility flags, watchlist companies, exclude keywords, notification channels |
+| `master_resume.yaml` | **the only source of facts** for resumes and cover letters |
+| `cover_letter_base.md` | optional: your tone and motivations (used for voice only) |
+| `applications/` | generated documents (`<Company>/<JobTitle>_<jobid>/…`) |
+
+Choose a profile with `--profile <id>` or `APPLYMATE_PROFILE=<id>`. If only one profile
+exists, it's used automatically.
+
+Your name, email and contact details come only from your profile and master resume. Nothing
+is hard-coded.
+
+### master_resume.yaml for different fields
+
+See `examples/`: `master_resume_nursing.yaml` (healthcare layout), `master_resume_trades.yaml`
+(trades layout) and `master_resume_retail.yaml` (retail/hospitality/service layout). The test
+profile in `tests/conftest.py` is a student/tech example. Key rules:
+
+* `experience[].bullets`: one real accomplishment per bullet. Include numbers only if they're
+  true. They are never invented or changed.
+* Dates: `2024-05`, `May 2024` or `present`. Resumes print them as `MMM YYYY`.
+* `licences_certifications`: name, issuer, number, date, expiry. In healthcare layouts,
+  registrations (RN, RPN, "College of…") go under *Licences & Registration* and the rest
+  (BLS, WHMIS…) under *Certifications*.
+* Trades: `tools_equipment`. Retail/hospitality: `availability`. Creative: `contact.portfolio`.
+* `type: part-time` on a job counts as half time when ApplyMate works out your years of experience.
+
+Section order is chosen per job:
+
+| layout | order |
+|---|---|
+| student / entry | Summary, Skills, Education, Projects, Experience, Certifications |
+| experienced | Summary, Experience, Skills, Education, Certifications |
+| healthcare | Summary, Licences & Registration, Clinical Experience, Education, Certifications |
+| trades | Summary, Tickets & Certifications, Experience, Tools & Equipment, Education |
+| retail / hospitality / customer service | Summary, Experience, Skills, Availability |
+| creative | as above plus a Portfolio line |
+
+## 3. Fetching jobs
+
+```bash
+applymate fetch                       # every enabled source; scores every profile afterwards
+applymate fetch --company "RBC"       # one company
+applymate fetch --source workday      # one ATS
+applymate fetch --dry-run             # fetch and classify, store nothing
+applymate health                      # per-board counts; boards that need fixing
+```
+
+Fetching is shared by all profiles, but scores, filters and the tracker are per profile. Only
+new or changed postings get a detail request, ETags are honoured, and a posting that
+disappears is marked closed, never deleted. A board that comes back 404 or empty 3 runs in a row
+is flagged **needs fixing** in the health report. Logs are JSON lines in `logs/applymate.jsonl`,
+with rotation.
+
+Aggregators (Job Bank, Indeed, LinkedIn) are **off** by default (`config.yaml → aggregators`).
+Before using any, ApplyMate checks robots.txt and a built-in terms gate. Indeed and LinkedIn are
+refused by that gate. Job Bank, if you enable it, is crawled slowly (robots crawl-delay). Its
+postings are stored as non-employer sources. When a posting links to the employer's own ATS,
+that link becomes the apply link, and the employer is recorded for auto-discovery.
+
+Login-only portals (e.g. university co-op systems) are never scraped. Export what you can see
+and import it instead:
+
+```bash
+applymate import my_coop_jobs.csv --profile jordan
+# columns: company,title,location,url,description,job_type,deadline,posted,pay,req_id,status,notes
+```
+
+### Adding companies and fields
+
+```bash
+applymate discover https://careers.example.ca --name "Example Corp"   # finds every ATS board
+applymate add-company --name "Example Corp" --ats greenhouse --token examplecorp
+```
+
+Every board is verified with one live request. Anything that can't be verified is saved with
+`verified: false` and a note, and identifiers are never guessed. You can also edit
+`companies.yaml` directly. To add a field, add an entry to `fields.yaml` (label, layout, title
+phrases, body phrases), then run `applymate reindex`.
+
+## 4. Matching and search
+
+```bash
+applymate list --profile jordan                  # ranked matches (score, then newest)
+applymate list --flagged                         # kept but flagged (e.g. "returning to school")
+applymate show 123                               # one job with the match breakdown
+applymate search --keywords "data analyst" --location Toronto --job-type co-op --term "May 2027"
+applymate search --no-profile --keywords nurse --location Windsor   # without a profile
+applymate search --keywords BI --save "BI roles" --notify          # saved search with alerts
+applymate search --keywords "summer student" --live                # fetch fresh first
+```
+
+The score (0–100) combines title, skills, field, job type, seniority, licences, location and pay
+(weights are in `config.yaml`). A job whose skills you mostly lack can't score high on title
+alone. Jobs are dropped for hard mismatches: outside Canada, outside your locations or commute,
+excluded keywords, pay below your minimum, ineligible co-op term or length, or asking 3+ years
+more experience than you have. Jobs with an eligibility concern are **flagged, not hidden**:
+they show the exact sentence (citizenship or clearance, French required, own vehicle,
+returning-to-school, missing licence…).
+
+In custom search, blank fields fall back to your profile and filled fields override it. With all
+fields blank you get the default ranking.
+
+## 5. Resumes and cover letters
+
+```bash
+applymate tailor 123 --profile jordan            # one job
+applymate tailor --top 10                        # your top 10 matches
+applymate tailor --company "RBC"                 # every match at a company
+applymate tailor 123 --force --instructions "lead with the WFCU co-op"
+```
+
+Output goes to `profiles/<id>/applications/<Company>/<JobTitle>_<jobid>/`:
+
+* `<First>_<Last>_Resume_<Company>.pdf`: one column, Calibri/Arial at 10.5–11pt, Letter, 0.5–0.75"
+  margins, real selectable text. One page for student/entry roles, up to two otherwise. When
+  it's too long, the least relevant bullets are dropped; the font never goes below 10.5pt.
+* `<First>_<Last>_CoverLetter_<Company>.pdf`: at most ~350 words. Uses the exact title, job
+  type and term, 2–3 real examples and your top keywords.
+* `match_notes.md`: keyword coverage before and after, matched keywords, missing keywords
+  split into *"in your master resume but didn't fit"* and *"you don't have this"*, the
+  pypdf parse test result, and **gaps**.
+
+Every PDF is re-read with pypdf to confirm the name, email and sections come out readable and in
+order. If coverage is under 70%, the builder retries once with more relevant real content.
+Existing files are reused unless you pass `--force`. Generating documents moves the job to
+**saved** in the tracker if it was **new**.
+
+**Claude tailoring (optional).** With `ANTHROPIC_API_KEY` set, ApplyMate asks Claude
+(`claude-opus-5-5`, prompts in `prompts/*.md`) to choose and order bullets, rephrase them in the
+job's vocabulary, and draft the summary and cover letter. Requests use the API's server-side
+refusal fallback, so a declined request is retried on a fallback model within the same call.
+Every proposal is then checked against your master resume. A skill, licence or number you don't
+have is removed, and a rewritten bullet may not add numbers. A final audit re-reads the PDF
+text, and the build fails rather than ship an unsupported claim. Without a key (or with
+`--no-llm`), tailoring is deterministic and rule-based.
+
+## 6. Dashboard
+
+```bash
+applymate serve          # http://127.0.0.1:8000
+```
+
+* **Jobs**: filters, sortable columns, a flagged tab, and per job: Generate, Download Resume
+  PDF, Download Cover Letter PDF, Download both (.zip), View match notes. Download buttons read
+  "Not generated yet" until the files exist, and Generate shows a loading state.
+* **Job detail**: the description on the left; on the right the match breakdown, ATS coverage,
+  inline PDF previews, and Regenerate with an extra-instructions box.
+* **Find Jobs**: the custom search form, "Search live now", "Search without a profile" and
+  saved searches.
+* **Company**: all open Canadian postings at one employer, grouped by job type, with board
+  health.
+* **Tracker**: status dropdowns (new → saved → applied → assessment → interview → offer /
+  rejected / withdrawn), "closing this week", stats and CSV export.
+* **Profile switcher**, **Create profile** (manual, or *Upload resume to auto-fill*), and an
+  editor for `profile.yaml`, `master_resume.yaml` and `cover_letter_base.md`.
+
+A daily static snapshot per profile is written to `data/snapshots/<id>/latest.html`
+(`applymate snapshot`).
+
+**Hosting beyond localhost.** The dashboard refuses to bind to anything but localhost unless
+logins are on:
+
+```bash
+# config.yaml: dashboard.require_login: true
+export APPLYMATE_SECRET_KEY="$(python -c 'import secrets;print(secrets.token_urlsafe(32))')"
+applymate user add jordan --profile jordan       # prompts for a password (PBKDF2-hashed)
+applymate user add alex --profile alex
+applymate serve --host 0.0.0.0
+```
+
+Each login sees only its own profiles: another person's jobs, tracker, documents and profile
+return "not found". Forms are CSRF-protected, and documents are served only from inside the
+owning profile's folder. Put it behind HTTPS (a reverse proxy) if it's reachable from the
+internet.
+
+## 7. Notifications (per person)
+
+In each `profile.yaml`:
+
+```yaml
+notifications:
+  channels: [email, telegram, discord]
+  email: jordan@example.com
+  telegram_chat_id: "123456789"
+  instant_alerts: true
+  weekly_digest: true
+```
+
+Secrets live only in environment variables (`.env`): `APPLYMATE_SMTP_HOST/PORT/USER/PASSWORD/FROM`,
+`APPLYMATE_TELEGRAM_BOT_TOKEN`, `APPLYMATE_DISCORD_WEBHOOK_URL`. Override any of them per person
+with `APPLYMATE_<PROFILE_ID>_<NAME>`, e.g. `APPLYMATE_JORDAN_DISCORD_WEBHOOK_URL`.
+
+Each person gets only their own:
+
+* **new matches since the last run**, one line per job:
+  `Score - Company - Title - City - Type - Pay - Deadline - Apply link`. The first run sends one
+  setup message instead of a flood.
+* **instant alerts** for watchlist companies or a score ≥ 80
+* **saved-search alerts**
+* **"board opened"** when a board that had no matches for you now has some (e.g. a
+  summer-student portal)
+* **deadline reminders** 3 days and 1 day before (`notifications.deadline_reminder_days`)
+* **weekly digest**
+
+A job is recorded as notified only after a channel accepts the message, so failed sends are
+retried on the next run.
+
+```bash
+applymate notify --dry-run          # print what would be sent
+applymate notify --digest           # send the digest now
+```
+
+## 8. Running every 6 hours
+
+**Option A: one machine (simplest).** Fetching, scoring, notifications and snapshots all run
+locally.
+
+```bash
+applymate schedule --every-hours 6           # foreground loop
+# or cron:
+0 */6 * * * cd /path/to/ApplyMate && .venv/bin/applymate fetch && .venv/bin/applymate snapshot
+```
+
+**Option B: GitHub Actions fetches, each person's machine scores and notifies.**
+`.github/workflows/fetch.yml` runs every 6 hours. It fetches public postings, writes the health
+report to the job summary, persists the DB with `actions/cache`, and publishes a **jobs-only**
+bundle (`applymate export-jobs`: postings, descriptions and board health, never any profile
+table) to the `applymate-data` branch. Profiles, resumes and documents never touch Actions;
+`profiles/` isn't even in the repo. Each person then runs locally:
+
+```bash
+# cron, every 6 hours, on your own machine
+applymate import-jobs https://raw.githubusercontent.com/<you>/<repo>/applymate-data/jobs.tar.gz --notify
+```
+
+For a private repo, set `APPLYMATE_GITHUB_TOKEN` (read-only) in your local `.env`. Any secrets
+the workflow needs belong in the repository's *Settings → Secrets*. The fetch workflow needs
+none.
+
+## 9. Useful maintenance commands
+
+```bash
+applymate score --profile jordan --force    # rescore after editing profile files by hand
+applymate reindex                           # after changing fields.yaml or keyword rules
+applymate export --profile jordan --out jobs.csv
+applymate mark 123 applied --note "via referral"
+```
+
+## Tests
+
+`pytest -q` covers:
+
+* every adapter, using saved real responses (Greenhouse, Lever, Ashby, Workday) or the
+  documented response shape (others)
+* classification: job type, seniority, field, term, licence, grad eligibility, pay, location, flags
+* dedup and lifecycle
+* keyword extraction and scoring
+* the honesty rule (including filtering Claude's output)
+* profile isolation, in the file system and through dashboard logins
+* PDF parse checks for every layout
+* notifications and the jobs-only sync bundle

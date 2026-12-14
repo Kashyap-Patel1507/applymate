@@ -1,0 +1,39 @@
+# FICTIONAL example (retail / hospitality / customer service layout).
+contact:
+  name: Jamie Chen
+  email: jamie.chen@example.com
+  phone: 613-555-0110
+  city: Ottawa
+  province: ON
+summary: Friendly, reliable customer service associate with cash handling and opening/closing experience.
+availability: Evenings and weekends; up to 30 hours per week
+skills:
+  Customer service: [cash handling, POS, merchandising, inventory, customer service]
+  Languages: [English, French (conversational)]
+licences_certifications:
+  - {name: Smart Serve, date: 2024-05}
+  - {name: Food Handler, date: 2024-02}
+experience:
+  - title: Sales Associate
+    company: Example Apparel
+    city: Ottawa, ON
+    type: part-time
+    start: 2024-03
+    end: present
+    bullets:
+      - Served customers and processed payments on the POS with balanced cash at close
+      - Restocked and merchandised displays for seasonal floor sets
+      - Trained 2 new associates on opening procedures
+  - title: Server
+    company: Example Café
+    city: Ottawa, ON
+    type: part-time
+    start: 2023-05
+    end: 2024-02
+    bullets:
+      - Took orders and served tables in a 40-seat café during weekend rushes
+education:
+  - credential: Ontario Secondary School Diploma
+    school: Example High School
+    city: Ottawa, ON
+    end: 2023-06

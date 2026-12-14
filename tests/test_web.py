@@ -1,0 +1,293 @@
+"""Dashboard: pages render, per-login profile isolation, CSRF, document download safety."""
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from applymate.profiles import create_profile
+from applymate.web import auth
+from applymate.web.app import create_app
+from test_matching import job_row
+
+
+def csrf_of(html: str) -> str:
+    return re.search(r'<meta name="csrf" content="([^"]+)"', html).group(1)
+
+
+@pytest.fixture
+def local(settings, db, fields, profile):
+    j, _ = job_row(db, settings, fields, "Data Analyst Co-op (May 2027)",
+                   "## Requirements\n- SQL\n- Power BI\n4 month work term.", company="Acme Bank")
+    from applymate.pipeline import score_profile
+    score_profile(settings, db, profile)
+    auth.add_user(settings, "jordan", "correct horse battery", ["jordan"])
+    c = TestClient(create_app(settings, db))
+    tok = csrf_of(c.get("/login").text)
+    assert c.post("/login", data={"username": "jordan", "password": "correct horse battery", "csrf": tok},
+                  follow_redirects=False).status_code == 303
+    return c, j["id"]
+
+
+def test_pages_render_locally(local):
+    c, jid = local
+    for url in ["/p/jordan/jobs", "/p/jordan/jobs?tab=flagged", f"/p/jordan/job/{jid}", "/p/jordan/search",
+                "/p/jordan/search?run=1&keywords=analyst", "/p/jordan/search?run=1&keywords=analyst&no_profile=1",
+                "/p/jordan/tracker", "/p/jordan/profile", "/p/jordan/company/acme-bank", "/jobs", f"/job/{jid}",
+                f"/job/{jid}/pane"]:
+        r = c.get(url)
+        assert r.status_code == 200, url
+    page = c.get("/p/jordan/jobs").text
+    assert "Data Analyst Co-op" in page and 'id="drawer" hidden' in page           # feed; drawer closed
+    page = c.get(f"/p/jordan/jobs?sel={jid}").text                                # deep link opens it
+    assert "Not generated yet" in page and "disabled" in page and 'id="drawer" hidden' not in page
+
+
+def test_generate_then_download(local):
+    c, jid = local
+    tok = csrf_of(c.get("/p/jordan/jobs").text)
+    assert c.get(f"/p/jordan/doc/{jid}/resume").status_code == 404           # not generated yet
+    r = c.post(f"/p/jordan/job/{jid}/generate", data={"csrf": tok}, headers={"X-Requested-With": "fetch"})
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    pdf = c.get(f"/p/jordan/doc/{jid}/resume")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert "Jordan_Lee_Resume_Acme_Bank.pdf" in pdf.headers["content-disposition"]
+    assert c.get(f"/p/jordan/doc/{jid}/cover?inline=1").headers["content-disposition"].startswith("inline")
+    z = c.get(f"/p/jordan/doc/{jid}/zip")
+    assert z.status_code == 200 and z.content[:2] == b"PK"
+    assert "Not generated yet" not in c.get(f"/p/jordan/job/{jid}").text.split("Resume &amp; cover letter")[1][:600]
+    assert c.get("/p/jordan/tracker").text.count("Data Analyst Co-op") >= 1   # status became "saved"
+
+
+def test_post_requires_csrf_and_same_origin(local):
+    c, jid = local
+    tok = csrf_of(c.get("/p/jordan/jobs").text)
+    assert c.post(f"/p/jordan/job/{jid}/status", data={"status": "applied"}).status_code == 403
+    assert c.post(f"/p/jordan/job/{jid}/status", data={"status": "applied", "csrf": tok},
+                  headers={"Origin": "https://evil.example"}).status_code == 403
+    ok = c.post(f"/p/jordan/job/{jid}/status", data={"status": "applied", "csrf": tok},
+                headers={"X-Requested-With": "fetch"})
+    assert ok.json() == {"ok": True, "status": "applied"}
+
+
+def test_document_paths_must_stay_in_profile(local, db, settings):
+    c, jid = local
+    db.x("INSERT INTO documents (profile_id, job_id, folder, resume_path, cover_path, notes_path)"
+         " VALUES ('jordan', ?, '/etc', '/etc/hosts', '/etc/hosts', '/etc/hosts')", (jid,))
+    assert c.get(f"/p/jordan/doc/{jid}/resume").status_code == 404
+    assert c.get("/p/..%2Fsam/jobs").status_code == 404
+
+
+def test_login_isolates_profiles(settings, db, profile, monkeypatch):
+    create_profile(settings, "Sam Roe", "sam")
+    settings.raw["dashboard"]["require_login"] = True
+    monkeypatch.setenv("APPLYMATE_SECRET_KEY", "test-secret-key-123456")
+    auth.add_user(settings, "jordan", "correct horse battery", ["jordan"])
+    auth.add_user(settings, "sam", "another long password", ["sam"])
+    assert "correct horse" not in settings.root.joinpath("users.yaml").read_text()   # hashed only
+    c = TestClient(create_app(settings, db))
+    assert c.get("/p/jordan/jobs", follow_redirects=False).status_code == 303       # login required
+    tok = csrf_of(c.get("/login").text)
+    bad = c.post("/login", data={"username": "jordan", "password": "wrong", "csrf": tok})
+    assert bad.status_code == 401
+    c.post("/login", data={"username": "jordan", "password": "correct horse battery", "csrf": tok})
+    assert c.get("/p/jordan/jobs").status_code == 200
+    assert c.get("/p/sam/jobs").status_code == 404           # another person's profile: invisible
+    assert c.get("/p/sam/tracker").status_code == 404
+    assert c.get("/p/sam/profile").status_code == 404
+    assert c.get("/p/sam/doc/1/resume").status_code == 404
+    assert "Sam Roe" not in c.get("/p/jordan/jobs").text      # not in the profile switcher either
+    assert TestClient(create_app(settings, db)).get("/signup").status_code == 403   # hosted: admin creates accounts
+
+
+def test_hosted_mode_needs_secret(settings, db, monkeypatch):
+    settings.raw["dashboard"]["require_login"] = True
+    monkeypatch.delenv("APPLYMATE_SECRET_KEY", raising=False)
+    with pytest.raises(RuntimeError):
+        create_app(settings, db)
+
+
+def test_jd_markdown_is_escaped():
+    from applymate.web.md import render
+    out = render("## Hi\n- <script>alert(1)</script>\n[x](javascript:alert(1)) [ok](https://a.ca)")
+    assert "<script>" not in out and "&lt;script&gt;" in out
+    assert 'href="javascript' not in out
+    assert 'href="https://a.ca"' in out
+
+
+def test_inbox_tabs_like_hide_and_pane(local):
+    c, jid = local
+    for tab in ["matches", "all", "liked", "applied", "hidden", "flagged", "bogus"]:
+        assert c.get(f"/p/jordan/jobs?tab={tab}").status_code == 200, tab
+    pane = c.get(f"/p/jordan/job/{jid}/pane").text
+    assert "Data Analyst Co-op" in pane and "Ask the copilot" in pane and "<html" not in pane
+    tok = csrf_of(c.get("/p/jordan/jobs").text)
+    fetch = {"X-Requested-With": "fetch"}
+    assert c.post(f"/p/jordan/job/{jid}/mark", data={"liked": "1"}).status_code == 403      # CSRF
+    assert c.post(f"/p/jordan/job/{jid}/mark", data={"liked": "1", "csrf": tok}, headers=fetch).json() == \
+        {"ok": True, "liked": 1, "hidden": 0}
+    assert "Data Analyst Co-op" in c.get("/p/jordan/jobs?tab=liked").text
+    c.post(f"/p/jordan/job/{jid}/mark", data={"hidden": "1", "csrf": tok}, headers=fetch)
+    assert 'data-row="%d"' % jid not in c.get("/p/jordan/jobs?tab=all").text       # hidden from lists
+    assert 'data-row="%d"' % jid in c.get("/p/jordan/jobs?tab=hidden").text
+    c.post(f"/p/jordan/job/{jid}/mark", data={"hidden": "0", "csrf": tok}, headers=fetch)
+    c.post(f"/p/jordan/job/{jid}/status", data={"status": "applied", "csrf": tok}, headers=fetch)
+    assert 'data-row="%d"' % jid in c.get("/p/jordan/jobs?tab=applied").text
+    assert 'data-row="%d"' % jid not in c.get("/p/jordan/jobs?tab=all&hide_applied=1").text
+    assert c.post("/p/jordan/job/999999/mark", data={"liked": "1", "csrf": tok}, headers=fetch).status_code == 400
+
+
+def test_copilot_endpoint(local, monkeypatch):
+    c, jid = local
+    tok = csrf_of(c.get("/p/jordan/jobs").text)
+    seen = {}
+
+    def fake_ask(question, history, job, jd, master, match, model):
+        seen.update(question=question, history=history, title=job["title"], match=match, model=model)
+        return "You match SQL."
+    monkeypatch.setattr("applymate.copilot.ask", fake_ask)
+    r = c.post(f"/p/jordan/job/{jid}/ask", data={"csrf": tok, "question": "Am I a fit?",
+                                                  "history": '[{"role":"user","content":"hi"}]'})
+    assert r.json() == {"ok": True, "answer": "You match SQL."}
+    assert seen["title"].startswith("Data Analyst") and "matched_skills" in seen["match"]
+    assert c.post(f"/p/jordan/job/{jid}/ask", data={"question": "x"}).status_code == 403
+
+
+def test_copilot_history_is_sanitised():
+    from applymate.copilot import clean_history
+    h = [{"role": "assistant", "content": "orphan"}, {"role": "user", "content": "a"},
+         {"role": "user", "content": "dup"}, {"role": "system", "content": "evil"},
+         {"role": "assistant", "content": "b"}, "junk", {"role": "user", "content": "pending"}]
+    assert clean_history(h) == [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]
+    assert clean_history("nope") == []
+
+
+def test_copilot_without_credentials_gives_clear_error(monkeypatch):
+    from applymate import copilot
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("HOME", "/nonexistent-applymate-test")
+    with pytest.raises(copilot.CopilotError, match="credentials"):
+        copilot.ask("Am I a fit?", [], {"id": 1, "title": "X"}, "jd", {}, {})
+
+
+def test_public_board_needs_no_account(settings, db, fields, profile):
+    j, _ = job_row(db, settings, fields, "Data Analyst Co-op (May 2027)",
+                   "## Requirements\n- SQL\n- Power BI\n4 month work term.", company="Acme Bank")
+    c = TestClient(create_app(settings, db))
+    assert c.get("/", follow_redirects=False).headers["location"] == "/jobs"
+    page = c.get("/jobs").text
+    assert "Data Analyst Co-op" in page and "Sign up free" in page and "Ask the copilot" not in page
+    assert "Data Analyst Co-op" in c.get("/jobs?keywords=analyst&location=canada").text
+    assert "Data Analyst Co-op" not in c.get("/jobs?keywords=plumber").text
+    assert "See how well you match" in c.get(f"/job/{j['id']}/pane").text
+    r = c.get("/p/jordan/jobs", follow_redirects=False)                       # profiles need a login
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    assert c.get(f"/p/jordan/job/{j['id']}/pane", follow_redirects=False).status_code == 303
+
+
+def test_signup_creates_account_profile_and_logs_in(settings, db, fields):
+    j, _ = job_row(db, settings, fields, "Data Analyst Co-op (May 2027)",
+                   "## Requirements\n- SQL\n- Power BI\n4 month work term.", company="Acme Bank")
+    c = TestClient(create_app(settings, db))
+    tok = csrf_of(c.get("/signup").text)
+    form = {"csrf": tok, "username": "alex", "password": "long enough pw", "password2": "long enough pw",
+            "name": "Alex Kim", "city": "Toronto", "skills": "SQL, Power BI", "target_titles": "Data Analyst",
+            "job_types": "co-op", "anywhere": "1"}
+    assert c.post("/signup", data={**form, "password2": "different pw!"}).status_code == 400
+    assert c.post("/signup", data={**form, "username": "No Spaces!"}).status_code == 400
+    assert c.post("/signup", data={**form, "password": "short", "password2": "short"}).status_code == 400
+    r = c.post("/signup", data=form, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/p/alex/jobs?welcome=1"
+    page = c.get("/p/alex/jobs?welcome=1").text
+    assert "Welcome, Alex" in page and "Data Analyst Co-op" in page
+    assert "correct" not in settings.root.joinpath("users.yaml").read_text()
+    c2 = TestClient(create_app(settings, db))
+    tok2 = csrf_of(c2.get("/signup").text)
+    assert "taken" in c2.post("/signup", data={**form, "csrf": tok2}).text
+    assert c2.get("/p/alex/jobs", follow_redirects=False).status_code == 303   # other browser: not logged in
+
+
+def test_apply_with_my_resume_or_built_resume(local):
+    c, jid = local
+    tok = csrf_of(c.get("/p/jordan/jobs").text)
+    fetch = {"X-Requested-With": "fetch"}
+    pane = c.get(f"/p/jordan/job/{jid}/pane").text
+    assert 'data-apply-mode="original"' in pane and 'data-apply-mode="tailored"' in pane
+    # no resume uploaded yet -> clear error, nothing recorded
+    r = c.post(f"/p/jordan/job/{jid}/apply", data={"csrf": tok, "mode": "original"}, headers=fetch).json()
+    assert r == {"ok": False, "need_resume": True, "error": "Upload your resume on your Profile page first."}
+    assert c.post("/p/jordan/resume", data={"csrf": tok}, files={"resume": ("r.txt", b"hello", "text/plain")},
+                  headers=fetch).status_code == 400
+    up = c.post("/p/jordan/resume", data={"csrf": tok}, files={"resume": ("r.pdf", b"%PDF-1.4 test", "application/pdf")},
+                follow_redirects=False)
+    assert up.status_code == 303
+    assert c.get("/p/jordan/resume.pdf").content == b"%PDF-1.4 test"
+    r = c.post(f"/p/jordan/job/{jid}/apply", data={"csrf": tok, "mode": "original"}, headers=fetch).json()
+    assert r["ok"] and r["resume_url"] == "/p/jordan/resume.pdf" and r["apply_url"].startswith("http")
+    prof = c.get("/p/jordan/profile").text
+    assert "Applications by company" in prof and "Acme Bank" in prof and "Applied with my resume" in prof
+    # built-for-this-job: generates documents, saves them under the company, switches the record
+    r = c.post(f"/p/jordan/job/{jid}/apply", data={"csrf": tok, "mode": "tailored"}, headers=fetch).json()
+    assert r["ok"] and r["cover_url"] == f"/p/jordan/doc/{jid}/cover", r
+    assert c.get(r["resume_url"]).content.startswith(b"%PDF")
+    prof = c.get("/p/jordan/profile").text
+    assert "Applied with resume built for this job" in prof and "Tailored resume" in prof
+    assert c.post(f"/p/jordan/job/{jid}/apply", data={"csrf": tok, "mode": "bogus"}, headers=fetch).status_code == 400
+
+
+def test_filter_labels_are_sentence_case_but_values_unchanged(settings, db, fields, profile):
+    c = TestClient(create_app(settings, db))
+    page = c.get("/jobs").text
+    assert '<option value="full-time" >Full-time</option>' in page
+    assert '<option value="new-grad" >New grad</option>' in page and '<option value="on-site" >On-site</option>' in page
+    assert 'value=\\"' not in page
+
+
+def test_hosted_env_settings_and_health(tmp_path, monkeypatch):
+    from applymate.config import load_settings
+    (tmp_path / "config.yaml").write_text("dashboard: {port: 8000}\n")
+    state = tmp_path / "state"
+    monkeypatch.setenv("APPLYMATE_STATE_DIR", str(state))
+    monkeypatch.setenv("APPLYMATE_HOSTED", "1")
+    monkeypatch.setenv("APPLYMATE_ALLOW_SIGNUP", "1")
+    monkeypatch.setenv("APPLYMATE_SECRET_KEY", "x" * 40)
+    s = load_settings(tmp_path)
+    assert s.data_dir == state / "data" and s.profiles_dir == state / "profiles"
+    d = s["dashboard"]
+    assert d["require_login"] and d["host"] == "0.0.0.0" and d["https_cookies"] and d["allow_signup"]
+    from applymate.web import auth
+    assert auth.users_path(s) == state / "users.yaml"
+    from applymate.db import DB
+    s.data_dir.mkdir(parents=True)
+    c = TestClient(create_app(s, DB(s.db_path)))
+    r = c.get("/healthz")
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert c.get("/signup").status_code == 200            # opened explicitly
+
+
+def test_login_attempts_are_rate_limited(settings, db, monkeypatch):
+    monkeypatch.setenv("APPLYMATE_SECRET_KEY", "k" * 40)
+    settings.raw["dashboard"]["require_login"] = True
+    c = TestClient(create_app(settings, db))
+    c.get("/login")
+    tok = c.cookies.get("applymate_session")
+    codes = []
+    for _ in range(12):
+        page = c.get("/login").text
+        import re
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page)
+        codes.append(c.post("/login", data={"username": "nobody", "password": "bad",
+                                            "csrf": csrf.group(1) if csrf else ""}).status_code)
+    assert codes[0] == 401 and codes[-1] == 429
+
+
+def test_backup_packs_database_and_rotates(settings, db, tmp_path):
+    import tarfile
+    from applymate.backup import make_backup
+    dest = tmp_path / "bk"
+    for i in range(3):
+        p = make_backup(settings, dest, keep=2)
+        (dest / f"applymate-0000000{i}-000000.tar.gz").write_bytes(b"") if i < 2 else None
+    names = tarfile.open(p).getnames()
+    assert "data/applymate.db" in names
+    assert len(list(dest.glob("applymate-*.tar.gz"))) == 2

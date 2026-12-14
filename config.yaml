@@ -1,0 +1,107 @@
+# ApplyMate global configuration. Per-person settings live in profiles/<id>/profile.yaml.
+
+paths:
+  data_dir: data            # SQLite DB, job descriptions (data/jd), snapshots, http cache
+  profiles_dir: profiles
+  logs_dir: logs
+  templates_dir: templates  # resume / cover letter HTML templates
+  prompts_dir: prompts      # Claude prompts (editable)
+
+http:
+  user_agent: "Mozilla/5.0 (compatible; ApplyMate/0.1; job-search tool)"
+  min_interval_seconds: 1.0       # 1 request / second / host
+  timeout_seconds: 30
+  max_retries: 4
+  backoff_base_seconds: 2.0
+  max_retry_after_seconds: 120    # longer Retry-After => give up this run
+  respect_robots: true
+  robots_cache_hours: 24
+  max_workers: 6                  # parallel hosts (each host is still rate-limited)
+
+fetch:
+  country: Canada
+  fetch_details_for_new_only: true
+  workday:
+    page_size: 20
+    max_full_board: 2500          # boards with <= this many Canadian jobs are fetched in full
+    max_keyword_results: 400      # per keyword when a board is too big
+  oracle:
+    page_size: 25
+    max_pages: 60
+  html:
+    max_detail_pages: 200
+  needs_fixing_after_failures: 3
+
+link_check:                        # re-open each job's employer page; close jobs that are gone
+  enabled: true
+  per_run: 150                     # pages checked after each full fetch
+  every_days: 3                    # re-check a job at most this often
+
+aggregators:                       # discovery only; all OFF by default
+  jobbank:
+    enabled: false
+  adzuna:                         # official API; keys in env ADZUNA_APP_ID / ADZUNA_APP_KEY
+    enabled: false
+    max_calls: 20                 # API calls per fetch run (each page = 1 call)
+    results_per_page: 50
+    pages_per_keyword: 2
+    max_days_old: 7
+  indeed:
+    enabled: false
+  linkedin:
+    enabled: false
+
+sources:                           # set false to disable an ATS adapter globally
+  workday: true
+  greenhouse: true
+  lever: true
+  ashby: true
+  smartrecruiters: true
+  icims: true
+  successfactors: true
+  oracle: true
+  eightfold: true
+  taleo: true
+  ultipro: true
+  dayforce: true
+  bamboohr: true
+  workable: true
+  jobvite: true
+  adp: true
+  html_jsonld: true
+  gc_jobs: true
+
+scoring:
+  weights:
+    title: 25
+    skills: 25
+    field: 12
+    job_type: 10
+    seniority: 10
+    licences: 8
+    location: 6
+    pay: 4
+  flag_penalty: 15
+  instant_alert_score: 80
+
+tailoring:
+  model: claude-opus-5-5
+  effort: medium
+  min_coverage: 70          # retry once below this keyword coverage %
+  use_llm: true             # false => deterministic rule-based tailoring only
+
+dashboard:
+  host: 127.0.0.1
+  port: 8000
+  require_login: false      # must be true to bind to anything other than localhost
+  snapshot_daily: true
+
+notifications:
+  enabled: true
+  default_channels: [email]   # per-profile override in profile.yaml
+  deadline_reminder_days: [3, 1]
+
+logging:
+  level: INFO
+  max_bytes: 5000000
+  backups: 5

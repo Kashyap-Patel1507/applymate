@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import logo %}
+{% set active = 'profile' %}
+{% block title %}{{ p.name }} · Profile{% endblock %}
+{% block body %}
+<section class="card" id="resume">
+  <h2>Your resume</h2>
+  <p class="muted sm">Used as-is when you pick “Apply with my resume”.</p>
+  <div class="upload">
+    {% if has_resume %}<a class="btn sm" href="/p/{{ p.id }}/resume.pdf?inline=1" target="_blank">📄 View my resume</a>{% else %}<span class="muted">No resume uploaded yet.</span>{% endif %}
+    <form method="post" action="/p/{{ p.id }}/resume" enctype="multipart/form-data" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="file" name="resume" accept="application/pdf" required aria-label="Resume PDF">
+      <button class="btn sm dark">{{ 'Replace' if has_resume else 'Upload' }}</button>
+    </form>
+  </div>
+</section>
+
+<section class="card" id="applications">
+  <h2>Applications by company</h2>
+  <p class="muted sm">Every opening you applied to or built documents for, with the exact resume used.</p>
+  {% for g in apps %}
+  <div class="appco">
+    <div class="appco-head">{{ logo(g.company) }}<b>{{ g.company }}</b><span class="count">{{ g.jobs | length }}</span></div>
+    {% for a in g.jobs %}
+    <div class="appjob">
+      <div class="grow">
+        <a href="/p/{{ p.id }}/job/{{ a.id }}">{{ a.title }}</a>
+        <div class="sm muted">
+          {% if a.mode == 'original' %}<span class="tag soft">Applied with my resume</span>
+          {% elif a.mode == 'tailored' %}<span class="tag">Applied with resume built for this job</span>
+          {% else %}<span class="tag soft">Documents built</span>{% endif %}
+          <span class="tag soft">{{ a.app_status | nice }}</span>
+          {{ ((a.chosen_at or a.generated_at) or '')[:10] }}
+        </div>
+      </div>
+      <div class="docbtns">
+        {% if a.mode == 'original' %}<a class="btn sm" href="/p/{{ p.id }}/resume.pdf">My resume</a>{% endif %}
+        {% if a.d_resume %}<a class="btn sm" href="/p/{{ p.id }}/doc/{{ a.id }}/resume">Tailored resume</a>{% endif %}
+        {% if a.d_cover %}<a class="btn sm" href="/p/{{ p.id }}/doc/{{ a.id }}/cover">Cover letter</a>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">Nothing yet. Click <b>Apply</b> on any job to start.</p>
+  {% endfor %}
+</section>
+
+<section class="card">
+  <h1>{{ p.name }} <span class="tag soft">{{ p.id }}</span></h1>
+  {% if created %}<p class="ok">Profile created. Fill in master_resume.yaml. It is the only source of facts for your resumes and cover letters.</p>{% endif %}
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/profile" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>profile.yaml <span class="muted">(preferences, filters, notifications)</span>
+      <textarea name="profile_yaml" rows="18" spellcheck="false" class="code">{{ profile_yaml }}</textarea></label>
+    <label>master_resume.yaml <span class="muted">(your real experience; never invented)</span>
+      <textarea name="master_yaml" rows="26" spellcheck="false" class="code">{{ master_yaml }}</textarea></label>
+    <label>cover_letter_base.md <span class="muted">(tone and motivations only)</span>
+      <textarea name="cover_base" rows="6">{{ cover_base }}</textarea></label>
+    <div><button class="btn primary">Save and rescore</button></div>
+  </form>
+</section>
+{% endblock %}

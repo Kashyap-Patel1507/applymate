@@ -1,0 +1,85 @@
+{
+ "jobPostingInfo": {
+  "id": "b47d08c470cb1000668500a8cc540000",
+  "title": "Optical AI Product Line Manager",
+  "jobDescription": "<p><span style=\"color:#000000\">As the global leader in high-speed connectivity, Ciena builds the critical infrastructure powering the AI era. We\u2019re a technology company shaping the future of networking, guided by innovation, integrity, and collaboration. Through development opportunities, meaningful work, and flexibility, Ciena supports growth and well-being\u2014on and off the job. Connect with a career that matters.</span></p><br /><p>As the global leader in high-speed connectivity, Ciena is committed to a people-first approach. Our teams enjoy a culture focused on prioritizing a flexible work environment that empowers individual growth, well-being, and belonging. We are a technology company that leads with our humanity\u2014driving our business priorities alongside meaningful social, community, and societal impact.</p><p>As a member of Ciena&#39;s Optical Systems Product Line Management team, you will own the strategy and commercialization of Optical networking solutions for AI connectivity across Data Center Interconnect (DCI), metro and long-haul domains. You will lead engagements with North American Communications Service Providers (CSPs) on how to engineer and monetize their optical networks for AI training and inference traffic. Working with the customer, Sales and Sales Engineering, you will build account-specific solution plans that support CSP business cases for AI connectivity demand, and you will translate what you learn into Ciena&#39;s product roadmap and solution portfolio.</p><p>This role sits at the intersection of network architecture and commercial strategy. You will be equally credible debating coherent optics and fabric design with a CSP&#39;s technology and product strategy teams and building the revenue and TCO case that justifies their investment.</p><p>Within twelve months, you will have established Ciena as the architectural reference point for AI connectivity with a defined set of North American CSP accounts.</p><p>You have personally taken a technical architecture position and converted it into a customer investment decision. You have driven technical engagements on networking for AI workloads with hyperscalers, neoclouds, CSPs or enterprises, and have worked closely with customer influencers across product strategy, engineering and technology introduction functions. Experience translating cloud networking practice into service provider environments is a strong advantage.</p><p>This role is based in North America.</p><p><b>Must-have</b></p><ul><li>Deep working knowledge of optical and IP networking architectures across DCI, metro and long-haul</li><li>Working knowledge of AI cluster networking: scale-out and scale-across fabrics, distributed training traffic patterns, inference latency and distribution requirements</li><li>Ability to build and defend customer business cases, including service monetization models and TCO/capex/opex analysis</li><li>Ability to operate credibly across both architecture and commercial strategy, engaging a CSP technology office on design, and their strategy and finance stakeholders on the investment case</li><li>Ability to gather and translate customer and internal stakeholder requirements into product specifications, proposals, and RFI/RFP responses</li><li>Ability to work with cross-functional engineering, R&amp;D and PLM teams to define and prioritize roadmap features</li><li>Strong analytical and quantitative skills; able to use data and metrics to support a strategic narrative</li><li>Clear communication and presentation skills across technical and non-technical audiences, including executive stakeholders</li><li>Ability to manage multiple initiatives with minimal direction in a globally matrixed, cross-functional environment</li><li>Willingness to travel approximately 25%, primarily within North America</li></ul><p><b>Education</b></p><ul><li>Bachelor&#39;s degree in Engineering (Electrical, Computer Science or related), or equivalent experience \u2014 required</li><li>Master&#3",
+  "location": "Ottawa",
+  "additionalLocations": [
+   "Remote-US-CO",
+   "Remote-US-NC",
+   "Remote-US-TX",
+   "Remote-Canada-Ontario",
+   "Remote-US-MD",
+   "Remote-US-GA"
+  ],
+  "postedOn": "Posted 18 Days Ago",
+  "startDate": "2026-11-17",
+  "timeType": "Full time",
+  "jobReqId": "R031882",
+  "jobPostingId": "Optical-AI-Product-Line-Manager_R031882",
+  "jobPostingSiteId": "Careers",
+  "country": {
+   "descriptor": "Canada",
+   "id": "a30a87ed25634629aa6c3958aa2b91ea"
+  },
+  "canApply": true,
+  "posted": true,
+  "includeResumeParsing": true,
+  "jobRequisitionLocation": {
+   "descriptor": "Canada- Ottawa- 385 Terry Fox- Bldg B",
+   "country": {
+    "descriptor": "Canada",
+    "id": "a30a87ed25634629aa6c3958aa2b91ea",
+    "alpha2Code": "CA"
+   }
+  },
+  "externalUrl": "https://ciena.wd5.myworkdayjobs.com/Careers/job/Ottawa/Optical-AI-Product-Line-Manager_R031882"
+ },
+ "hiringOrganization": {
+  "name": "Ciena Canada ULC",
+  "url": ""
+ },
+ "similarJobs": [
+  {
+   "title": "Optical Networks Product Security Architect",
+   "externalPath": "/job/Ottawa/Optical-Networks-Product-Security-Architect_R032057",
+   "timeType": "Full time",
+   "locationsText": "Ottawa",
+   "postedOn": "Posted 22 Days Ago",
+   "startDate": "2026-11-13"
+  },
+  {
+   "title": "Pluggable Material Lead",
+   "externalPath": "/job/Ottawa/Pluggable-Material-Lead_R030750",
+   "timeType": "Full time",
+   "locationsText": "2 Locations",
+   "postedOn": "Posted 30+ Days Ago",
+   "startDate": "2026-11-03"
+  },
+  {
+   "title": "Vice President of Interconnects Product Line Management",
+   "externalPath": "/job/Ottawa/Vice-President-of-Interconnects-Product-Line-Management_R032174",
+   "timeType": "Full time",
+   "locationsText": "4 Locations",
+   "postedOn": "Posted 8 Days Ago",
+   "startDate": "2026-11-27"
+  },
+  {
+   "title": "R&D Optical Product Ramp Engineer",
+   "externalPath": "/job/Ottawa/R-D-Optical-Product-Ramp-Engineer_R031633",
+   "timeType": "Full time",
+   "locationsText": "Ottawa",
+   "postedOn": "Posted 30+ Days Ago",
+   "startDate": "2026-11-02"
+  },
+  {
+   "title": "Director, Advanced Network Planning",
+   "externalPath": "/job/Ottawa/Director--Advanced-Network-Planning_R031626",
+   "timeType": "Full time",
+   "locationsText": "2 Locations",
+   "postedOn": "Posted 30+ Days Ago",
+   "startDate": "2026-10-08"
+  }
+ ],
+ "userAuthenticated": false
+}

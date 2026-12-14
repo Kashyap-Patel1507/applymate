@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import location, status_select, score_badge, logo %}
+{% block title %}{{ name }} · ApplyMate{% endblock %}
+{% block body %}
+<section class="card"><div class="jc-head">{{ logo(name, 'lg') }}<div>
+  <h1>{{ name }}</h1>
+  <p class="muted">{{ rows | length }} open posting{{ '' if rows | length == 1 else 's' }} in Canada{% if boards %} across {{ boards | length }} board{{ '' if boards | length == 1 else 's' }}{% endif %}.</p></div></div>
+  {% if boards %}<details><summary>Boards and health</summary><ul class="plain sm">
+    {% for b in boards %}<li>{{ b.board_key }}: {{ b.last_status or '' }} · last run {{ (b.last_run_at or '-')[:10] }} · {{ b.last_count or 0 }} jobs{% if b.needs_fixing %} · <span class="miss">needs fixing</span>{% endif %}</li>{% endfor %}
+  </ul></details>{% endif %}
+</section>
+{% for jt, items in by_type.items() %}
+<div class="grouphead"><h2>{{ jt }}</h2><span class="tag soft">{{ items | length }}</span></div>
+<table class="jobs compact"><tbody>
+{% for j in items %}
+<tr class="{{ 'dim' if not j.kept }}">
+  <td class="score">{{ score_badge(j.score) }}</td>
+  <td><a class="title" href="/p/{{ p.id }}/job/{{ j.id }}">{{ j.title }}</a> <a href="{{ j.apply_url }}" target="_blank" rel="noopener noreferrer" class="apply">Apply ↗</a>
+    {% if not j.kept and j.drop_reason %}<div class="muted sm">not in your matches: {{ j.drop_reason }}</div>{% endif %}</td>
+  <td>{{ location(j) }}</td><td>{{ j | money }}</td><td>{{ j.deadline or '' }}</td><td>{{ status_select(p, j) }}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% else %}<p class="muted">No open postings right now.</p>
+{% endfor %}
+{% endblock %}

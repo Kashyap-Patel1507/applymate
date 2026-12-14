@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ApplyMate snapshot · {{ p.name }} · {{ today }}</title>
+<style>{{ css }}</style></head>
+<body><main>
+<h1>{{ p.name }}: job matches on {{ today }}</h1>
+<p class="muted">Static snapshot from ApplyMate. Apply links go straight to the employer's site.</p>
+{% if closing %}<section class="card"><h2>Closing this week</h2>
+{% for j in closing %}<div class="row"><span class="soon">⏰ {{ j.deadline }}</span> <a href="{{ j.apply_url }}">{{ j.title }}</a> · {{ j.company }} · {{ j.app_status }}</div>{% endfor %}
+</section>{% endif %}
+<section class="card"><h2>Tracker</h2><p>{% for s in STATUSES if s != 'new' %}{{ s }}: <b>{{ by_status.get(s, 0) }}</b>{{ ' · ' if not loop.last }}{% endfor %}</p></section>
+<h2>Best matches ({{ rows | length }})</h2>
+<table class="jobs"><thead><tr><th>Score</th><th>Company</th><th>Title</th><th>Location / type</th><th>Pay</th><th>Deadline</th><th>Status</th></tr></thead><tbody>
+{% for j in rows %}<tr><td class="score"><b>{{ '%.0f' | format(j.score or 0) }}</b></td><td>{{ j.company }}</td>
+<td class="main"><a class="title" href="{{ j.apply_url }}">{{ j.title }}</a></td>
+<td>{{ j.city or ('Remote' if j.work_mode == 'remote' else '') }}{% if j.province %}, {{ j.province }}{% endif %}<br><span class="tag">{{ j.job_type }}</span>{% if j.term_start %} <span class="tag">{{ j.term_start }}</span>{% endif %}</td>
+<td class="pay">{{ j | money }}</td><td class="dates">{{ j.deadline or '' }}</td><td>{{ j.app_status or 'new' }}</td></tr>
+{% endfor %}</tbody></table>
+{% if flagged %}<h2>Flagged ({{ flagged | length }})</h2>
+<table class="jobs"><tbody>{% for j in flagged %}<tr class="flagged"><td class="score">{{ '%.0f' | format(j.score or 0) }}</td><td>{{ j.company }}</td>
+<td class="main"><a href="{{ j.apply_url }}">{{ j.title }}</a>{% for f in (j.flag_reasons_json | fromjson) %}<div class="flag">⚑ {{ f.reason }}{% if f.sentence %}: “{{ f.sentence[:180] }}”{% endif %}</div>{% endfor %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</main></body></html>

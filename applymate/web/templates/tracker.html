@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_macros.html" import location, status_select, score_badge %}
+{% set active = 'tracker' %}
+{% block title %}Tracker · {{ p.name }}{% endblock %}
+{% block body %}
+<div class="pagehead"><div><h1>Application tracker</h1><div class="sub">Everything you've saved, applied to, or heard back from.</div></div>
+  <a class="btn" href="/p/{{ p.id }}/export.csv">Export CSV</a></div>
+<div class="statgrid">
+  <div class="stat hl"><span>Total applied</span><b>{{ applied }}</b></div>
+  {% if response_rate is not none %}<div class="stat"><span>Moved forward</span><b>{{ response_rate }}%</b></div>{% endif %}
+  {% for s in STATUSES if s != 'new' %}<div class="stat"><span>{{ s }}</span><b>{{ by_status.get(s, 0) }}</b></div>{% endfor %}
+</div>
+<div class="split wide-left">
+<div>
+  <section class="card">
+    <h2>Closing this week</h2>
+    {% for j in closing %}
+    <div class="row"><span class="soon">⏰ {{ j.deadline }}</span> <a href="/p/{{ p.id }}/job/{{ j.id }}">{{ j.title }}</a> · {{ j.company }} · <span class="muted">{{ j.app_status | nice }}</span></div>
+    {% else %}<p class="muted">Nothing you've saved closes in the next 7 days.</p>{% endfor %}
+  </section>
+  {% for s in STATUSES if s != 'new' %}
+  {% if groups[s] %}
+  <div class="grouphead"><h2>{{ s }}</h2><span class="tag soft">{{ groups[s] | length }}</span></div>
+  <table class="jobs compact"><tbody>
+  {% for j in groups[s] %}
+  <tr><td class="score">{{ score_badge(j.score) }}</td>
+    <td><a class="title" href="/p/{{ p.id }}/job/{{ j.id }}">{{ j.title }}</a><div class="muted sm">{{ j.company }} · {{ location(j) }}</div>
+      {% if j.notes %}<div class="sm notes-inline">{{ j.notes }}</div>{% endif %}</td>
+    <td>{{ j.deadline or '' }}</td><td class="sm muted nowrap">updated {{ (j.app_updated or '')[:10] }}</td>
+    <td>{{ status_select(p, j) }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% endif %}
+  {% endfor %}
+  {% if not (groups.values() | map('length') | sum) %}<p class="empty">Nothing tracked yet. Change a job's status on the Jobs page, or generate documents for it (that marks it "saved").</p>{% endif %}
+</div>
+<aside>
+  <section class="card">
+    <h2>New matches per week</h2>
+    {% for week, w in weekly %}
+    <div class="week"><b>{{ week }}</b>: {{ w.total }}
+      <div class="sm muted">fields: {% for k, n in top(w.field) %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div>
+      <div class="sm muted">types: {% for k, n in top(w.job_type) %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div>
+      <div class="sm muted">companies: {% for k, n in top(w.company) %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div>
+    </div>
+    {% else %}<p class="muted">No matches in the last 8 weeks.</p>{% endfor %}
+  </section>
+</aside>
+</div>
+{% endblock %}

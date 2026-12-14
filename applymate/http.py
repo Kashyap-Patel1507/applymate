@@ -1,0 +1,304 @@
+"""Polite HTTP client.
+
+* 1 request/second per host (configurable), thread-safe
+* robots.txt checked per host before every request (cached); unreachable robots (429/5xx)
+  => treated as "disallow for now" per RFC 9309
+* exponential backoff on 429/5xx/connection errors, honours Retry-After
+* ETag / If-Modified-Since conditional GETs backed by a small SQLite cache
+* captcha / bot-challenge pages are detected and reported as Blocked (never bypassed)
+"""
+from __future__ import annotations
+
+import json
+import random
+import re
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
+
+import requests
+
+from .logging_setup import get_logger
+
+log = get_logger("http")
+
+
+class FetchError(Exception):
+    """Request failed after retries."""
+
+    def __init__(self, msg: str, status: int | None = None):
+        super().__init__(msg)
+        self.status = status
+
+
+class RobotsDisallowed(FetchError):
+    """robots.txt forbids this URL for our user agent."""
+
+
+class Blocked(FetchError):
+    """The server answered with a captcha / bot challenge. We stop; we never bypass."""
+
+
+@dataclass
+class Response:
+    url: str
+    status: int
+    text: str
+    headers: dict
+    from_cache: bool = False
+    not_modified: bool = False
+    final_url: str = ""              # after redirects
+
+    def json(self) -> Any:
+        return json.loads(self.text)
+
+
+# Hosts under these domains share one rate limiter (one CDN / one provider), so many tenants
+# of the same ATS are never hit in parallel.
+SHARED_DOMAINS = ("myworkdayjobs.com", "myworkdaysite.com", "icims.com", "taleo.net",
+                  "successfactors.com", "successfactors.eu", "oraclecloud.com", "ultipro.com",
+                  "dayforcehcm.com", "bamboohr.com", "eightfold.ai")
+
+
+def rate_key(host: str) -> str:
+    h = host.lower().split(":")[0]
+    for d in SHARED_DOMAINS:
+        if h == d or h.endswith("." + d):
+            return d
+    return h
+
+
+CHALLENGE_MARKERS = ("captcha-box", "cf-challenge", "challenge-platform", "g-recaptcha",
+                     "hcaptcha", "px-captcha", "are you a robot", "verify you are human")
+
+
+def looks_like_challenge(text: str) -> bool:
+    low = text[:20000].lower()
+    return any(m in low for m in CHALLENGE_MARKERS)
+
+
+class HttpClient:
+    def __init__(self, user_agent: str, min_interval: float = 1.0, timeout: float = 30,
+                 max_retries: int = 4, backoff_base: float = 2.0,
+                 max_retry_after: float = 120, respect_robots: bool = True,
+                 robots_cache_hours: float = 24, cache_path: Path | None = None,
+                 session: requests.Session | None = None, sleep=time.sleep):
+        self.user_agent = user_agent
+        self.min_interval = min_interval
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.backoff_base = backoff_base
+        self.max_retry_after = max_retry_after
+        self.respect_robots = respect_robots
+        self.robots_ttl = robots_cache_hours * 3600
+        self.session = session or requests.Session()
+        self.session.headers.update({"User-Agent": user_agent,
+                                     "Accept-Language": "en-CA,en;q=0.9"})
+        self._sleep = sleep
+        self._host_locks: dict[str, threading.Lock] = {}
+        self._host_last: dict[str, float] = {}
+        self._robots: dict[str, tuple[float, RobotFileParser | None, str]] = {}
+        self._global = threading.Lock()
+        self._cache_path = cache_path
+        self._cache_lock = threading.Lock()
+        if cache_path:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(cache_path) as c:
+                c.execute("CREATE TABLE IF NOT EXISTS http_cache (key TEXT PRIMARY KEY, etag TEXT,"
+                          " last_modified TEXT, body TEXT, status INTEGER, fetched_at REAL)")
+
+    @classmethod
+    def from_settings(cls, settings, **kw) -> "HttpClient":
+        h = settings["http"]
+        return cls(user_agent=h["user_agent"], min_interval=h["min_interval_seconds"],
+                   timeout=h["timeout_seconds"], max_retries=h["max_retries"],
+                   backoff_base=h["backoff_base_seconds"],
+                   max_retry_after=h["max_retry_after_seconds"],
+                   respect_robots=h["respect_robots"], robots_cache_hours=h["robots_cache_hours"],
+                   cache_path=settings.data_dir / "http_cache.db", **kw)
+
+    # ------------------------------------------------------------------ rate limiting
+    def _host_lock(self, host: str) -> threading.Lock:
+        with self._global:
+            return self._host_locks.setdefault(host, threading.Lock())
+
+    def _wait_turn(self, host: str, extra: float = 0.0) -> None:
+        last = self._host_last.get(host, 0.0)
+        wait = self.min_interval + extra - (time.monotonic() - last)
+        if wait > 0:
+            self._sleep(wait)
+        self._host_last[host] = time.monotonic()
+
+    # ------------------------------------------------------------------ robots.txt
+    def robots_status(self, url: str) -> tuple[bool, str]:
+        """Return (allowed, reason)."""
+        if not self.respect_robots:
+            return True, "robots checking disabled"
+        parts = urlsplit(url)
+        base = f"{parts.scheme}://{parts.netloc}"
+        cached = self._robots.get(base)
+        ttl = self.robots_ttl if cached and (cached[1] is not None or cached[2].startswith("allow")) else 900
+        if not cached or time.time() - cached[0] > ttl:
+            rp, note = self._load_robots(base)
+            cached = (time.time(), rp, note)
+            self._robots[base] = cached
+        _, rp, note = cached
+        if rp is None:
+            if note.startswith("allow"):
+                return True, note
+            return False, note
+        ok = rp.can_fetch(self.user_agent, url)
+        return ok, ("allowed by robots.txt" if ok else f"disallowed by {base}/robots.txt")
+
+    def _load_robots(self, base: str) -> tuple[RobotFileParser | None, str]:
+        host = rate_key(urlsplit(base).netloc)
+        lock = self._host_lock(host)
+        r = None
+        for attempt in range(3):
+            with lock:
+                self._wait_turn(host, 0 if attempt == 0 else self._backoff(attempt + 1))
+                try:
+                    r = self.session.get(base + "/robots.txt", timeout=self.timeout,
+                                         allow_redirects=True)
+                except requests.RequestException as e:
+                    return None, f"robots.txt unreachable ({type(e).__name__}); not fetching"
+            if r.status_code != 429:
+                break
+        if r.status_code in (401, 403, 404, 410) or (400 <= r.status_code < 500 and r.status_code != 429):
+            return None, f"allow (robots.txt HTTP {r.status_code})"
+        if r.status_code == 429 or r.status_code >= 500:
+            return None, f"robots.txt HTTP {r.status_code}; treated as disallow for now"
+        body = r.text
+        if "<html" in body[:500].lower():
+            # Some hosts serve an HTML page at /robots.txt: no valid rules => allow
+            if looks_like_challenge(body):
+                return None, "robots.txt returned a bot challenge; not fetching"
+            return None, "allow (robots.txt is not a robots file)"
+        rp = RobotFileParser()
+        rp.parse(body.splitlines())
+        return rp, "parsed"
+
+    # ------------------------------------------------------------------ cache
+    def _cache_get(self, key: str):
+        if not self._cache_path:
+            return None
+        with self._cache_lock, sqlite3.connect(self._cache_path) as c:
+            return c.execute("SELECT etag, last_modified, body, status FROM http_cache WHERE key=?",
+                             (key,)).fetchone()
+
+    def _cache_put(self, key: str, etag, lm, body: str, status: int) -> None:
+        if not self._cache_path:
+            return
+        with self._cache_lock, sqlite3.connect(self._cache_path) as c:
+            c.execute("INSERT OR REPLACE INTO http_cache VALUES (?,?,?,?,?,?)",
+                      (key, etag, lm, body, status, time.time()))
+
+    # ------------------------------------------------------------------ request
+    def request(self, method: str, url: str, *, params: dict | None = None,
+                json_body: Any = None, data: Any = None, headers: dict | None = None,
+                conditional: bool = False, check_robots: bool = True) -> Response:
+        if check_robots:
+            ok, why = self.robots_status(url)
+            if not ok:
+                raise RobotsDisallowed(f"{url}: {why}")
+        host = rate_key(urlsplit(url).netloc)
+        hdrs = {"Accept": "application/json, text/html;q=0.9, */*;q=0.5"}
+        hdrs.update(headers or {})
+        cache_key = None
+        cached = None
+        if conditional and method.upper() == "GET":
+            cache_key = url + ("?" + json.dumps(params, sort_keys=True) if params else "")
+            cached = self._cache_get(cache_key)
+            if cached:
+                if cached[0]:
+                    hdrs["If-None-Match"] = cached[0]
+                if cached[1]:
+                    hdrs["If-Modified-Since"] = cached[1]
+        attempt = 0
+        extra_wait = 0.0
+        last_err = ""
+        while True:
+            lock = self._host_lock(host)
+            with lock:
+                self._wait_turn(host, extra_wait)
+                try:
+                    r = self.session.request(method, url, params=params, json=json_body, data=data,
+                                             headers=hdrs, timeout=self.timeout)
+                except requests.RequestException as e:
+                    r = None
+                    last_err = redact(f"{type(e).__name__}: {e}")
+            if r is not None:
+                if r.status_code == 304 and cached:
+                    return Response(url, 200, cached[2], dict(r.headers), from_cache=True,
+                                    not_modified=True)
+                if r.status_code < 400:
+                    if looks_like_challenge(r.text) and "json" not in r.headers.get("content-type", ""):
+                        raise Blocked(f"{url}: bot challenge page returned; skipping", r.status_code)
+                    if cache_key:
+                        self._cache_put(cache_key, r.headers.get("ETag"),
+                                        r.headers.get("Last-Modified"), r.text, r.status_code)
+                    return Response(url, r.status_code, r.text, dict(r.headers), final_url=getattr(r, "url", url) or url)
+                if r.status_code in (429, 500, 502, 503, 504):
+                    last_err = f"HTTP {r.status_code}"
+                    ra = _retry_after_seconds(r.headers.get("Retry-After"))
+                    if ra is not None and ra > self.max_retry_after:
+                        raise FetchError(f"{url}: Retry-After {ra:.0f}s exceeds limit", r.status_code)
+                    if r.status_code == 429 and ra is None and looks_like_challenge(r.text):
+                        raise Blocked(f"{url}: HTTP 429 with captcha/bot challenge; not bypassing",
+                                      429)
+                    extra_wait = ra if ra is not None else self._backoff(attempt)
+                else:
+                    raise FetchError(f"{url}: HTTP {r.status_code}", r.status_code)
+            else:
+                extra_wait = self._backoff(attempt)
+            attempt += 1
+            if attempt > self.max_retries:
+                raise FetchError(f"{url}: giving up after {attempt} attempts ({last_err})",
+                                 getattr(r, "status_code", None))
+            log.info("retrying", extra={"data": {"url": url, "attempt": attempt,
+                                                 "wait": round(extra_wait, 1), "err": last_err}})
+
+    def _backoff(self, attempt: int) -> float:
+        return self.backoff_base * (2 ** attempt) + random.uniform(0, 0.5)
+
+    def get(self, url: str, **kw) -> Response:
+        return self.request("GET", url, **kw)
+
+    def post(self, url: str, **kw) -> Response:
+        return self.request("POST", url, **kw)
+
+    def get_json(self, url: str, **kw) -> Any:
+        return self.get(url, **kw).json()
+
+    def post_json(self, url: str, body: Any, **kw) -> Any:
+        hdrs = {"Content-Type": "application/json"}
+        hdrs.update(kw.pop("headers", {}) or {})
+        return self.post(url, json_body=body, headers=hdrs, **kw).json()
+
+
+_SECRET_RX = re.compile(r"((?:app_?key|api_?key|app_id|token|secret)=)[^&\s'\"]+", re.I)
+
+
+def redact(text: str) -> str:
+    """Blank out credentials that some APIs take as query parameters, before logging."""
+    return _SECRET_RX.sub(r"\1***", text or "")
+
+
+def _retry_after_seconds(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(value)
+        return max(0.0, dt.timestamp() - time.time())
+    except (TypeError, ValueError):
+        return None

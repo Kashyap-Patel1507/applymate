@@ -1,0 +1,201 @@
+"""Small shared helpers: text normalization, HTML->Markdown, safe filenames, dates."""
+from __future__ import annotations
+
+import hashlib
+import html
+import re
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
+from html.parser import HTMLParser
+
+PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def norm(text: str | None) -> str:
+    """Lowercase, strip accents, collapse non-alphanumerics to single spaces."""
+    if not text:
+        return ""
+    t = unicodedata.normalize("NFKD", text)
+    t = "".join(c for c in t if not unicodedata.combining(c)).lower()
+    t = re.sub(r"[^a-z0-9+#]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def slugify(text: str, max_len: int = 60) -> str:
+    s = norm(text).replace(" ", "-")
+    s = re.sub(r"[^a-z0-9-]", "", s).strip("-")
+    return s[:max_len] or "item"
+
+
+def safe_name(text: str, max_len: int = 80) -> str:
+    """File/folder names: letters, digits, spaces, '_' and '-' only."""
+    t = unicodedata.normalize("NFKD", text or "")
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"[^A-Za-z0-9 _-]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return (t[:max_len].strip() or "Untitled")
+
+
+def sha1(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8", "ignore")).hexdigest()
+
+
+def _phrase_positions(hay: str, p: str):
+    """Yield start indexes of p in hay where p is bounded by spaces/edges (hay is normalized)."""
+    n, m = len(hay), len(p)
+    i = hay.find(p)
+    while i != -1:
+        if (i == 0 or hay[i - 1] == " ") and (i + m == n or hay[i + m] == " "):
+            yield i
+        i = hay.find(p, i + 1)
+
+
+def contains_phrase(haystack_norm: str, phrase: str) -> bool:
+    """Word-boundary phrase match on normalized text (no regex: fast for big vocabularies)."""
+    p = norm(phrase)
+    if not p or p not in haystack_norm:
+        return False
+    return next(_phrase_positions(haystack_norm, p), None) is not None
+
+
+def count_phrase(haystack_norm: str, phrase: str) -> int:
+    p = norm(phrase)
+    if not p or p not in haystack_norm:
+        return 0
+    return sum(1 for _ in _phrase_positions(haystack_norm, p))
+
+
+class _MD(HTMLParser):
+    BLOCK = {"p", "div", "section", "article", "br", "tr", "table", "ul", "ol", "header", "footer"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.list_depth = 0
+        self.skip = 0
+        self.href: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "noscript"):
+            self.skip += 1
+        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self.out.append("\n\n" + "#" * min(int(tag[1]) + 1, 6) + " ")
+        elif tag == "li":
+            self.out.append("\n" + "  " * max(self.list_depth - 1, 0) + "- ")
+        elif tag in ("ul", "ol"):
+            self.list_depth += 1
+            self.out.append("\n")
+        elif tag in ("strong", "b"):
+            self.out.append("**")
+        elif tag in ("em", "i"):
+            self.out.append("*")
+        elif tag == "a":
+            self.href = dict(attrs).get("href")
+        elif tag in self.BLOCK:
+            self.out.append("\n\n" if tag != "br" else "\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript"):
+            self.skip = max(0, self.skip - 1)
+        elif tag in ("ul", "ol"):
+            self.list_depth = max(0, self.list_depth - 1)
+            self.out.append("\n")
+        elif tag in ("strong", "b"):
+            self.out.append("**")
+        elif tag in ("em", "i"):
+            self.out.append("*")
+        elif tag == "a":
+            self.href = None
+        elif tag in self.BLOCK or tag.startswith("h"):
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if self.skip:
+            return
+        self.out.append(re.sub(r"\s+", " ", data))
+
+
+def html_to_markdown(raw: str | None) -> str:
+    if not raw:
+        return ""
+    if "<" not in raw and "&lt;" in raw:
+        raw = html.unescape(raw)
+    if "<" not in raw:
+        return raw.strip()
+    p = _MD()
+    try:
+        p.feed(raw)
+        p.close()
+    except Exception:  # malformed html: fall back to tag stripping
+        return re.sub(r"<[^>]+>", " ", raw)
+    md = "".join(p.out)
+    md = re.sub(r"\*\*\s*\*\*", "", md)
+    md = re.sub(r"[ \t]+\n", "\n", md)
+    md = re.sub(r"\n[ \t]+(?=[^- ])", "\n", md)
+    md = re.sub(r"\n{3,}", "\n\n", md)
+    return md.strip()
+
+
+def html_to_text(raw: str | None) -> str:
+    md = html_to_markdown(raw)
+    return re.sub(r"[#*]+", "", md)
+
+
+MONTHS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+
+
+def parse_date(value) -> str | None:
+    """Parse many date shapes into ISO date (YYYY-MM-DD). Returns None if unknown."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, (int, float)):
+        v = float(value)
+        if v > 1e11:  # milliseconds
+            v /= 1000.0
+        try:
+            return datetime.fromtimestamp(v, tz=timezone.utc).date().isoformat()
+        except (OverflowError, OSError, ValueError):
+            return None
+    s = str(value).strip()
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    low = s.lower()
+    if "today" in low or "just posted" in low:
+        return today().isoformat()
+    if "yesterday" in low:
+        return (today() - timedelta(days=1)).isoformat()
+    m = re.search(r"(\d+)\+?\s*(day|hour|week|month)s?\s*ago", low)
+    if m:
+        n, unit = int(m.group(1)), m.group(2)
+        delta = {"hour": timedelta(hours=n), "day": timedelta(days=n),
+                 "week": timedelta(weeks=n), "month": timedelta(days=30 * n)}[unit]
+        return (datetime.now(timezone.utc) - delta).date().isoformat()
+    m = re.search(r"([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})", low)
+    if m and m.group(1) in MONTHS:
+        try:
+            return date(int(m.group(3)), MONTHS[m.group(1)], int(m.group(2))).isoformat()
+        except ValueError:
+            return None
+    m = re.search(r"(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})", low)
+    if m and m.group(2) in MONTHS:
+        try:
+            return date(int(m.group(3)), MONTHS[m.group(2)], int(m.group(1))).isoformat()
+        except ValueError:
+            return None
+    m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", s)
+    if m:  # assume MM/DD/YYYY (US-style ATS default)
+        try:
+            return date(int(m.group(3)), int(m.group(1)), int(m.group(2))).isoformat()
+        except ValueError:
+            return None
+    return None

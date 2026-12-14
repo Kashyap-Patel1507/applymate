@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ contact.name }} - Cover Letter - {{ target.company }}</title>
+<style>
+  @page { size: Letter; margin: 0.9in; }
+  html { font-family: Calibri, Arial, Helvetica, sans-serif; font-size: 11pt; color: #000; }
+  body { margin: 0; line-height: 1.35; }
+  p { margin: 0 0 9pt 0; }
+  .name { font-size: 14pt; font-weight: bold; margin-bottom: 2pt; }
+</style>
+</head>
+<body>
+<p class="name">{{ contact.name }}</p>
+<p>{{ contact_line }}</p>
+<p>{{ date }}</p>
+<p>{{ recipient }}<br>{{ target.company }}{% if target.city %}<br>{{ target.city }}{% endif %}</p>
+<p><b>Re: {{ re_line }}</b></p>
+<p>{{ salutation }}</p>
+{% for para in paragraphs %}<p>{{ para }}</p>{% endfor %}
+<p>Sincerely,<br>{{ contact.name }}</p>
+</body>
+</html>

@@ -1,0 +1,47 @@
+# ApplyMate production stack: HTTPS proxy -> web dashboard; a worker fetches jobs on a schedule.
+#   1. cp deploy/server.env.example deploy/server.env   (fill it in on the server; never commit it)
+#   2. docker compose up -d --build
+#   3. docker compose exec web applymate user add <you> --profile <profile_id>   (first admin login)
+# See deploy/README.md.
+services:
+  web:
+    build: .
+    image: applymate:latest
+    restart: unless-stopped
+    command: ["applymate", "serve"]
+    env_file: deploy/server.env
+    environment:
+      APPLYMATE_HOSTED: "1"
+      APPLYMATE_TRUSTED_PROXIES: "*"     # the web port is reachable only from the proxy (not published)
+    volumes:
+      - state:/state
+    expose: ["8000"]
+
+  worker:
+    image: applymate:latest
+    restart: unless-stopped
+    depends_on: [web]
+    command: ["applymate", "schedule", "--every-hours", "${FETCH_EVERY_HOURS:-6}"]
+    env_file: deploy/server.env
+    environment:
+      APPLYMATE_HOSTED: "1"
+    volumes:
+      - state:/state
+    healthcheck:
+      disable: true
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [web]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    env_file: deploy/server.env
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  state:        # database, logins, profiles, uploads, backups: back this up
+  caddy_data:   # HTTPS certificates
+  caddy_config:

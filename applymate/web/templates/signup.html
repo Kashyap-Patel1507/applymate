@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Sign up · ApplyMate{% endblock %}
+{% block body %}
+<div class="authwrap wide">
+  <h1>Create your free account</h1>
+  <p class="muted">Upload your resume and we'll rank every open job by how well it fits you. Your resume and matches stay on this machine.</p>
+  {% if error %}<p class="err banner">{{ error }}</p>{% endif %}
+
+  <section class="card step">
+    <div class="stepno">1</div>
+    <div class="grow">
+      <h2>Start from your resume <span class="muted sm">(optional, recommended)</span></h2>
+      <form method="post" action="/signup/resume" enctype="multipart/form-data" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="file" name="resume" accept="application/pdf" required aria-label="Resume PDF">
+        <button class="btn" data-loading="Reading…">Read my resume</button>
+      </form>
+      {% if parsed %}<p class="ok sm">Read your resume. Check the details below; nothing is guessed, and you can edit everything later on your Profile page.</p>
+      {% else %}<p class="muted sm">PDF only. It fills in the form below for you to check.</p>{% endif %}
+    </div>
+  </section>
+
+  <form method="post" action="/signup" class="card step">
+    <div class="stepno">2</div>
+    <div class="grow grid2">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="master_yaml" value="{{ prefill.master_yaml or '' }}">
+      <input type="hidden" name="resume_token" value="{{ prefill.resume_token or '' }}">
+      <h2 class="span2">Your account</h2>
+      <label>Username* <input name="username" value="{{ prefill.username or '' }}" required pattern="[a-z0-9_\-]{3,30}" autocomplete="username"
+        title="3 to 30 lowercase letters, digits, - or _"></label>
+      <label>Full name* <input name="name" value="{{ prefill.name or '' }}" required autocomplete="name"></label>
+      <label>Password* <input name="password" type="password" placeholder="At least 10 characters" minlength="10" required autocomplete="new-password"></label>
+      <label>Confirm password* <input name="password2" type="password" minlength="10" required autocomplete="new-password"></label>
+      <h2 class="span2">What you're looking for</h2>
+      <label>Email <input name="email" type="email" value="{{ prefill.email or '' }}" autocomplete="email"></label>
+      <label>City <input name="city" value="{{ prefill.city or '' }}" placeholder="e.g. Toronto"></label>
+      <label class="span2">Target job titles (comma-separated) <input name="target_titles" value="{{ prefill.target_titles or '' }}" placeholder="e.g. Data Analyst, Software Engineer Intern"></label>
+      <label class="span2">Skills (comma-separated) <input name="skills" value="{{ prefill.skills or '' }}" placeholder="e.g. SQL, Python, Excel"></label>
+      <label class="span2">Licences &amp; certifications <input name="certifications_licences" value="{{ prefill.certifications_licences or '' }}"></label>
+      <fieldset class="span2"><legend>Fields</legend>
+        {% for fid, f in FIELDS.items() %}<label class="chk"><input type="checkbox" name="fields_sel" value="{{ fid }}" {{ 'checked' if prefill.fields and fid in prefill.fields }}> {{ f.label or fid }}</label>{% endfor %}
+      </fieldset>
+      <fieldset><legend>Job types</legend>
+        {% for t in JOB_TYPES %}<label class="chk"><input type="checkbox" name="job_types" value="{{ t }}"> {{ t }}</label>{% endfor %}
+      </fieldset>
+      <fieldset><legend>Experience level</legend>
+        {% for s in SENIORITIES %}<label class="chk"><input type="checkbox" name="seniority" value="{{ s }}"> {{ s }}</label>{% endfor %}
+      </fieldset>
+      <label class="chk span2"><input type="checkbox" name="anywhere" value="1"> Open to jobs anywhere in Canada</label>
+      <div class="span2"><button class="btn primary" data-loading="Creating your account…">Create account &amp; see my matches</button>
+        <span class="muted sm">Already have one? <a href="/login">Log in</a></span></div>
+    </div>
+  </form>
+</div>
+{% endblock %}

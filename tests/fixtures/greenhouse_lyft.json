@@ -1,0 +1,182 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://app.careerpuck.com/job-board/lyft/job/8856440002?gh_jid=8856440002",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_optional",
+   "employment": "employment_required",
+   "internal_job_id": 6545402002,
+   "location": {
+    "name": "Toronto, Canada"
+   },
+   "metadata": [
+    {
+     "id": 4345907002,
+     "name": "Career Site Category",
+     "value": "Data Analytics & Business Intelligence",
+     "value_type": "single_select"
+    }
+   ],
+   "id": 8856440002,
+   "updated_at": "2026-11-10T10:52:40-05:00",
+   "requisition_id": "111222",
+   "title": "Analytics Lead, Central Market Management ",
+   "company_name": "Lyft",
+   "first_published": "2026-09-30T12:45:51-04:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;At Lyft, our purpose is to serve and connect. We aim to achieve this by cultivating a work environment where all team members belong and have the opportunity to thrive.&lt;/p&gt;\n&lt;p data-renderer-start-pos=&quot;19&quot;&gt;The Marketplace team at Lyft is responsible for accelerating the growth of the business and for delivering our top business/company goals around financial metrics and marketplace performance. The team provides analysis and use cases to support Product teams, build automated tooling, and manage growth investments.&amp;nbsp;&lt;/p&gt;\n&lt;p data-renderer-start-pos=&quot;336&quot;&gt;We are looking for an analyst to join the Central Market Management team and help us grow our market share.&amp;nbsp; You will work with cross-functional stakeholders to analyze and improve existing product and financial levers leveraged in the marketplace. You will influence growth strategy with your data analysis and competitive insights while getting a ton of executive exposure along the way.&amp;nbsp; We\u2019re looking for an intellectually curious individual who has extraordinary attention to detail, a track record of analytical problem-solving and skilled communication.&lt;/p&gt;\n&lt;h2 id=&quot;Responsibilities:&quot; data-renderer-start-pos=&quot;898&quot;&gt;&lt;strong data-renderer-mark=&quot;true&quot;&gt;Responsibilities:&lt;/strong&gt;&lt;/h2&gt;\n&lt;ul&gt;\n&lt;li data-renderer-start-pos=&quot;919&quot;&gt;Support marketplace operations to provide world-class analysis, forecasting and reporting to stakeholders.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1029&quot;&gt;Become an expert in marketplace trends and support weekly reporting structures for the Rideshare organization.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1143&quot;&gt;Develop domain-specific subject matter expertise in our lever portfolio and support cross-functional initiatives to improve existing products and develop new ones.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1310&quot;&gt;Analyze marketplace product &amp;amp; financial levers and provide cross-functional teams with actionable insights on improvements and problem areas.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1455&quot;&gt;Operate within Rideshare decision-making frameworks with a critical lens, evaluating areas of improvement and business growth opportunities.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1599&quot;&gt;Prepare regular business reviews for leadership, highlighting key areas of focus.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1684&quot;&gt;Work with stakeholders and other teams to track, report, and reconcile budget allocation across marketplace programs.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1805&quot;&gt;Analyze data, conduct research and synthesize feedback into plans, processes and playbooks.&lt;/li&gt;\n&lt;li data-renderer-start-pos=&quot;1900&quot;&gt;Roll up your sleeves and get stuff done. No one can be counted on to execute faster or bette",
+   "departments": [
+    {
+     "id": 4094252002,
+     "name": "Central Market Management & AI",
+     "child_ids": [],
+     "parent_id": 4082093002
+    }
+   ],
+   "offices": [
+    {
+     "id": 4139788002,
+     "name": "Toronto Office",
+     "location": "Toronto, Canada, Toronto",
+     "child_ids": [],
+     "parent_id": 4038198002
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://app.careerpuck.com/job-board/lyft/job/8648040002?gh_jid=8648040002",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_optional",
+   "employment": "employment_required",
+   "internal_job_id": 6453687002,
+   "location": {
+    "name": "Toronto, Canada"
+   },
+   "metadata": [
+    {
+     "id": 4345907002,
+     "name": "Career Site Category",
+     "value": "Data Analytics & Business Intelligence",
+     "value_type": "single_select"
+    }
+   ],
+   "id": 8648040002,
+   "updated_at": "2026-11-10T10:52:40-05:00",
+   "requisition_id": "111012",
+   "title": "Analytics Lead, SCC",
+   "company_name": "Lyft",
+   "first_published": "2026-07-28T10:29:31-04:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;At Lyft, our purpose is to serve and connect. We aim to achieve this by cultivating a work environment where all team members belong and have the opportunity to thrive.&lt;/p&gt;\n&lt;p&gt;The vision of the Safety &amp;amp; Customer Care (SCC) team is to foster long-term loyalty to Lyft with every support interaction.&amp;nbsp; If we are successful, a Lyft customer will rarely interact with Lyft Support. But when that interaction occurs, their issue is resolved quickly, effectively, and with true care. For a Lyft customer, their experience of Support should be that \u201cLyft cares about me and made the experience easy.\u201d&lt;/p&gt;\n&lt;p&gt;As a Data Analytics Lead, you\u2019ll partner directly with cross-functional stakeholders to identify opportunities and design solutions for improving our customers\u2019 support experience. You\u2019ll leverage your analytical expertise to deliver actionable insights and recommendations to drive quality business decisions with customer-facing impact. The ideal candidate is a critical thinker and exceptional problem solver who can build strong relationships with different teams, and who is eager to serve as a leader within the broader Support organization to drive our business forward.&lt;/p&gt;\n&lt;h2&gt;&lt;strong&gt;Responsibilities&lt;/strong&gt;&lt;/h2&gt;\n&lt;ul&gt;\n&lt;li&gt;Partner with Product, Engineering, Data Science &amp;amp; Analytics, Business Operations and other cross-functional stakeholders to achieve business goals&amp;nbsp;&lt;/li&gt;\n&lt;li&gt;Develop frameworks and scalable processes to drive decision-making and prioritization&lt;/li&gt;\n&lt;li&gt;Define the metrics used to measure the success of strategic initiatives and health of our support platform; build dashboards to track metrics over time&lt;/li&gt;\n&lt;li&gt;Design A/B tests and execute analyses to evaluate the impact of new product features and operational improvements&lt;/li&gt;\n&lt;li&gt;Work closely with cross-functional partners to deliver data-driven insights and actionable recommendations for continuously improving the customer support experience&lt;/li&gt;\n&lt;li&gt;Monitor and diagnose KPI performance and present findings to senior leadership&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;&lt;strong&gt;Experience&lt;/strong&gt;&lt;/h2&gt;\n&lt;ul&gt;\n&lt;li&gt;Degree in a quantitative field like statistics, economics, applied math, operations research or engineering. Advanced degrees are preferred&lt;/li&gt;\n&lt;li&gt;2+ years of hands-on technical experience in a data science role or equivalent analytical role in a high growth startup&lt;/li&gt;\n&lt;li&gt;Ability to translate unstructured business problems into clearly defined requirements with minimal oversight&lt;/li&gt;\n&lt;li&gt;Strong problem-solving and analytical skills with the ability to transition between detailed data and high-level business problems&lt;/li&gt;\n&lt;li&gt;Exceptional communication (listening, written, and oral) skills with the ability to present findings &amp;amp; recomm",
+   "departments": [
+    {
+     "id": 4135536002,
+     "name": "SCC Analytics",
+     "child_ids": [],
+     "parent_id": 4094102002
+    }
+   ],
+   "offices": [
+    {
+     "id": 4080790002,
+     "name": "Toronto Coworking",
+     "location": "Toronto, Ontario, Canada",
+     "child_ids": [],
+     "parent_id": 4038336002
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://app.careerpuck.com/job-board/lyft/job/8927798002?gh_jid=8927798002",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_optional",
+   "employment": "employment_required",
+   "internal_job_id": 6577413002,
+   "location": {
+    "name": "New York, NY"
+   },
+   "metadata": [
+    {
+     "id": 4345907002,
+     "name": "Career Site Category",
+     "value": "Accounting & Finance",
+     "value_type": "single_select"
+    }
+   ],
+   "id": 8927798002,
+   "updated_at": "2026-11-10T10:52:40-05:00",
+   "requisition_id": "111323",
+   "title": "Accountant, Lease & Fleet",
+   "company_name": "Lyft",
+   "first_published": "2026-11-03T17:39:10-05:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;At Lyft, our purpose is to serve and connect. We aim to achieve this by cultivating a work environment where all team members belong and have the opportunity to thrive.&lt;/p&gt;\n&lt;p&gt;Lyft is looking for a motivated Accountant to join the Lease Accounting team. This role will support various aspects of ASC 842 lease accounting, primarily related to real estate, including new expansion and AV initiatives within Controllership. The role reports to the Sr. Accounting Manager, Lease &amp;amp; Fleet, and partners cross-functionally with Finance, Lease Administration, Real Estate and other Lyft teams throughout the organization.&lt;/p&gt;\n&lt;p&gt;An ideal candidate in this role will be someone who is a quick learner, thrives in a fast-paced environment and is highly organized, with an ability to manage multiple projects.&lt;/p&gt;\n&lt;h2&gt;Responsibilities:&lt;/h2&gt;\n&lt;ul&gt;\n&lt;li&gt;Prepare and analyze new leases, modifications and terminations using the ASC 842 checklist, and record new activity in Lease Accelerator&lt;/li&gt;\n&lt;li&gt;Assist with the monthly and quarterly close, including journal entries, balance sheet reconciliations and flux analyses in accordance with close calendar timelines&lt;/li&gt;\n&lt;li&gt;Support lease footnote disclosures, including the real estate rollforward and maturity analysis&lt;/li&gt;\n&lt;li&gt;Coordinate lease activity with international and third-party partners ahead of month-end close&lt;/li&gt;\n&lt;li&gt;Work closely with cross-functional partners including FP&amp;amp;A, Lease Administration, Technical Accounting, SEC Reporting and others.&lt;/li&gt;\n&lt;li&gt;Prepare support for external audit requests and assist in documenting internal controls to ensure SOX compliance&lt;/li&gt;\n&lt;li&gt;Assist in developing and implementing scalable accounting processes to facilitate timely and accurate financial reporting&lt;/li&gt;\n&lt;li&gt;Actively participate and collaborate on system implementations&lt;/li&gt;\n&lt;li&gt;Perform special, ad-hoc projects in Accounting/Finance as needed&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&gt;Experience:&lt;/h2&gt;\n&lt;ul&gt;\n&lt;li&gt;BS in Accounting/Finance, CPA license preferred&lt;/li&gt;\n&lt;li&gt;2+ years of accounting experience; public accounting (Big 4 preferred) or large public company experience is a plus&lt;/li&gt;\n&lt;li&gt;Demonstrated initiative and ability to meet objectives and deadlines&lt;/li&gt;\n&lt;li&gt;Excellent organizational, verbal, and written communication skills are a must&lt;/li&gt;\n&lt;li&gt;Strong accounting research and problem-solving skills&lt;/li&gt;\n&lt;li&gt;Strong quantitative and analytical skills; experience in Microsoft with a strong emphasis on Excel is a must. ERP experience required (Oracle and Lease Accelerator experience is a plus)&lt;/li&gt;\n&lt;li&gt;Ability to operate independently and as part of a larger functional team&lt;/li&gt;\n&lt;li&gt;ASC 842 knowledge and experience strongly desired&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h2&",
+   "departments": [
+    {
+     "id": 4082052002,
+     "name": "Accounting, Tax, & Governance",
+     "child_ids": [],
+     "parent_id": 4002291002
+    }
+   ],
+   "offices": [
+    {
+     "id": 4000997002,
+     "name": "New York Office",
+     "location": "New York, New York, United States",
+     "child_ids": [],
+     "parent_id": 4032338002
+    },
+    {
+     "id": 4000998002,
+     "name": "San Francisco Office",
+     "location": "San Francisco, California, United States",
+     "child_ids": [],
+     "parent_id": 4031979002
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  }
+ ],
+ "meta": {
+  "total": 3
+ }
+}

@@ -1,0 +1,500 @@
+# name | sectors | regions | priority | careers_url
+# Banking, insurance, finance
+RBC | banking | national | 1 | https://jobs.rbc.com/ca/en
+TD Bank | banking | national | 1 | https://careers.td.com
+BMO | banking | national | 1 | https://jobs.bmo.com
+Scotiabank | banking | national | 1 | https://jobs.scotiabank.com
+CIBC | banking | national | 1 | https://jobs.cibc.com
+National Bank of Canada | banking | QC,national | 1 | https://jobs.bnc.ca
+Desjardins | banking,insurance | QC,ON | 1 | https://www.desjardins.com/en/careers.html
+ATB Financial | banking | AB | 2 | https://www.atb.com/company/careers/
+Laurentian Bank | banking | QC | 3 | https://www.laurentianbank.ca/en/about_us/careers.html
+EQ Bank | banking | ON | 3 | https://www.eqbank.ca/about-us/careers
+Sun Life | insurance | national | 1 | https://www.sunlife.com/en/careers/
+Manulife | insurance | national | 1 | https://careers.manulife.com
+Canada Life | insurance | national | 1 | https://www.canadalife.com/about-us/careers.html
+Intact Financial | insurance | national | 1 | https://careers.intactfc.com
+Definity | insurance | ON | 2 | https://www.definityfinancial.com/careers
+The Co-operators | insurance | national | 2 | https://www.cooperators.ca/en/about-us/careers
+Aviva Canada | insurance | ON | 2 | https://www.aviva.ca/en/careers/
+Wawanesa | insurance | MB,national | 2 | https://www.wawanesa.com/canada/careers
+iA Financial Group | insurance | QC | 2 | https://ia.ca/careers
+Empire Life | insurance | ON | 3 | https://www.empire.ca/careers
+Equitable Life | insurance | ON | 3 | https://www.equitable.ca/careers
+Beneva | insurance | QC | 3 | https://www.beneva.ca/en/careers
+Green Shield Canada | insurance | ON,Windsor | 2 | https://www.greenshield.ca/en-ca/careers
+Medavie Blue Cross | insurance,healthcare | national | 3 | https://www.medavie.ca/en/careers
+Northbridge Financial | insurance | ON | 3 | https://www.nbfc.com/en/careers
+CPP Investments | finance | ON | 2 | https://www.cppinvestments.com/careers/
+OMERS | finance | ON | 2 | https://www.omers.com/careers
+Ontario Teachers' Pension Plan | finance | ON | 2 | https://www.otpp.com/en-ca/careers/
+HOOPP | finance | ON | 3 | https://hoopp.com/about-hoopp/careers
+Brookfield | finance | ON | 2 | https://www.brookfield.com/careers
+Mackenzie Investments | finance | ON | 3 | https://www.mackenzieinvestments.com/en/about-mackenzie/careers
+IG Wealth Management | finance | MB | 3 | https://www.ig.ca/en/careers
+CI Financial | finance | ON | 3 | https://www.ci.com/careers
+TMX Group | finance | ON | 2 | https://www.tmx.com/careers
+Moneris | fintech | ON | 2 | https://www.moneris.com/en/about-moneris/careers
+Interac | fintech | ON | 3 | https://www.interac.ca/en/about/careers/
+Wealthsimple | fintech,startup | ON,remote | 1 | https://www.wealthsimple.com/en-ca/careers
+KOHO | fintech,startup | ON | 3 | https://www.koho.ca/careers
+Neo Financial | fintech,startup | AB | 3 | https://www.neofinancial.com/careers
+Questrade | fintech | ON | 2 | https://www.questrade.com/about-questrade/careers
+Nuvei | fintech | QC | 3 | https://nuvei.com/careers/
+Mogo | fintech | BC | 3 | https://www.mogo.ca/careers
+Float | fintech,startup | ON | 3 | https://floatcard.com/careers/
+WFCU Credit Union | banking | Windsor | 2 | https://www.wfcu.ca/About-Us/Careers
+Meridian Credit Union | banking | ON | 3 | https://www.meridiancu.ca/careers
+Vancity | banking | BC | 3 | https://www.vancity.com/about-vancity/careers/
+Servus Credit Union | banking | AB | 3 | https://www.servus.ca/about-us/careers
+Libro Credit Union | banking | ON | 3 | https://www.libro.ca/careers
+Alterna Savings | banking | ON | 3 | https://www.alterna.ca/careers
+BDC | banking,government | national | 2 | https://www.bdc.ca/en/about/careers
+Farm Credit Canada | banking,government | SK,national | 3 | https://www.fcc-fac.ca/en/about-fcc/careers
+Export Development Canada | government,finance | Ottawa | 2 | https://www.edc.ca/en/about-us/careers.html
+Bank of Canada | government,finance | Ottawa | 1 | https://www.bankofcanada.ca/careers/
+# Telecom & tech
+Rogers | telecom | national | 1 | https://jobs.rogers.com
+Bell Canada | telecom | national | 1 | https://jobs.bce.ca
+Telus | telecom | national | 1 | https://careers.telus.com
+Quebecor / Videotron | telecom | QC | 2 | https://www.quebecor.com/en/careers
+Cogeco | telecom | ON,QC | 2 | https://corpo.cogeco.com/cca/en/careers/
+SaskTel | telecom | SK | 3 | https://www.sasktel.com/about-us/careers
+Eastlink | telecom | NS | 3 | https://www.eastlink.ca/about/careers
+Shopify | tech | national,remote | 1 | https://www.shopify.com/careers
+OpenText | tech | ON | 1 | https://careers.opentext.com
+Cisco | tech | ON | 2 | https://jobs.cisco.com
+IBM | tech | national | 2 | https://www.ibm.com/careers
+Microsoft | tech | national | 2 | https://careers.microsoft.com
+Amazon | tech,logistics | national | 1 | https://www.amazon.jobs
+Google | tech | ON,QC | 2 | https://careers.google.com
+Qualcomm | tech | ON | 2 | https://careers.qualcomm.com
+AMD | tech | ON | 2 | https://careers.amd.com
+NVIDIA | tech | ON | 2 | https://www.nvidia.com/en-us/about-nvidia/careers/
+Ciena | tech | ON | 1 | https://careers.ciena.com
+Nokia | tech | ON | 2 | https://www.nokia.com/about-us/careers/
+Ericsson | tech | ON,QC | 2 | https://www.ericsson.com/en/careers
+Electronic Arts | gaming,tech | BC,ON,QC | 2 | https://www.ea.com/careers
+Ubisoft | gaming,tech | QC,ON | 2 | https://www.ubisoft.com/en-us/company/careers
+CGI | tech,consulting | national | 1 | https://www.cgi.com/en/careers
+Solink | tech | ON | 3 | https://solink.com/careers/
+Jonas Software | tech | ON | 3 | https://www.jonassoftware.com/careers
+Ricoh Canada | tech | ON | 3 | https://www.ricoh.ca/en/about-us/careers
+Pinterest | tech | ON | 3 | https://www.pinterestcareers.com
+Lyft | tech | ON | 2 | https://www.lyft.com/careers
+Uber | tech | ON | 2 | https://www.uber.com/ca/en/careers/
+Meta | tech | ON | 3 | https://www.metacareers.com
+Apple | tech,retail | national | 2 | https://jobs.apple.com
+Salesforce | tech | ON | 2 | https://careers.salesforce.com
+SAP | tech | ON,BC | 2 | https://jobs.sap.com
+Oracle | tech | ON | 2 | https://careers.oracle.com
+Intel | tech | ON | 3 | https://jobs.intel.com
+BlackBerry | tech | ON | 1 | https://www.blackberry.com/us/en/company/careers
+Kinaxis | tech | Ottawa | 2 | https://www.kinaxis.com/en/careers
+Descartes Systems | tech | ON | 2 | https://www.descartes.com/careers
+D2L | tech | ON | 2 | https://www.d2l.com/careers/
+Wattpad | tech | ON | 3 | https://company.wattpad.com/careers
+Clio | tech | BC,ON | 2 | https://www.clio.com/about/careers/
+Hootsuite | tech | BC | 3 | https://careers.hootsuite.com
+Benevity | tech | AB | 3 | https://benevity.com/careers
+Cohere | ai,tech,startup | ON | 2 | https://cohere.com/careers
+1Password | tech,startup | ON,remote | 2 | https://1password.com/careers
+Faire | tech,startup | ON | 3 | https://www.faire.com/careers
+ApplyBoard | tech,startup | ON | 3 | https://www.applyboard.com/careers
+Thomson Reuters | tech | ON | 2 | https://careers.thomsonreuters.com
+Mitel | tech | Ottawa | 3 | https://www.mitel.com/about/careers
+Absolute Software | tech | BC | 3 | https://www.absolute.com/company/careers/
+Coveo | tech | QC | 3 | https://www.coveo.com/en/company/careers
+League | tech,startup | ON | 3 | https://league.com/ca/careers/
+Ada | tech,startup | ON | 3 | https://www.ada.cx/careers
+Vidyard | tech | ON | 3 | https://www.vidyard.com/careers/
+Dropbox | tech | ON,remote | 3 | https://jobs.dropbox.com
+Okta | tech | ON | 3 | https://www.okta.com/company/careers/
+Autodesk | tech | ON,QC | 3 | https://www.autodesk.com/careers
+Unity | tech,gaming | QC,BC | 3 | https://careers.unity.com
+Arctic Wolf | cybersecurity,tech | ON | 2 | https://arcticwolf.com/company/careers/
+eSentire | cybersecurity | ON | 3 | https://www.esentire.com/company/careers
+Magnet Forensics | cybersecurity | ON | 3 | https://www.magnetforensics.com/careers/
+Dayforce | tech | ON | 2 | https://www.dayforce.com/company/careers
+Lightspeed Commerce | tech | QC | 2 | https://www.lightspeedhq.com/careers/
+Fortinet | cybersecurity | BC | 3 | https://www.fortinet.com/corporate/careers
+Tata Consultancy Services | consulting,tech | ON | 3 | https://www.tcs.com/careers
+Infosys | consulting,tech | ON | 3 | https://www.infosys.com/careers/
+Capgemini | consulting,tech | ON | 3 | https://www.capgemini.com/ca-en/careers/
+Celestica | manufacturing,tech | ON | 2 | https://www.celestica.com/careers
+Ross Video | tech | Ottawa | 3 | https://www.rossvideo.com/company/careers/
+Docebo | tech | ON | 3 | https://www.docebo.com/company/careers/
+Tucows | tech | ON | 3 | https://www.tucows.com/careers/
+Plusgrade | tech | QC | 3 | https://www.plusgrade.com/careers
+Telesat | tech,aerospace | Ottawa | 3 | https://www.telesat.com/careers/
+MDA Space | aerospace,tech | ON,QC | 2 | https://mda.space/careers
+Synopsys | tech | ON | 3 | https://careers.synopsys.com
+Hopper | tech,startup | QC | 3 | https://hopper.com/careers
+Tailscale | tech,startup | ON,remote | 3 | https://tailscale.com/careers
+StackAdapt | tech,startup | ON | 3 | https://www.stackadapt.com/careers
+Jobber | tech,startup | AB | 3 | https://getjobber.com/about/careers/
+Visier | tech | BC | 3 | https://www.visier.com/careers/
+Trulioo | tech | BC | 3 | https://www.trulioo.com/company/careers
+Geotab | tech | ON | 2 | https://www.geotab.com/careers/
+BlueCat Networks | tech | ON | 3 | https://bluecatnetworks.com/careers/
+ecobee | tech | ON | 3 | https://www.ecobee.com/en-ca/careers/
+Tesla | automotive,tech | ON | 3 | https://www.tesla.com/careers
+# Consulting & engineering services
+KPMG | consulting,finance | national | 1 | https://kpmg.com/ca/en/home/careers.html
+Deloitte | consulting,finance | national | 1 | https://www.deloitte.com/ca/en/careers.html
+EY | consulting,finance | national | 1 | https://www.ey.com/en_ca/careers
+PwC | consulting,finance | national | 1 | https://www.pwc.com/ca/en/careers.html
+Accenture | consulting,tech | national | 1 | https://www.accenture.com/ca-en/careers
+BDO Canada | consulting,finance | national | 2 | https://www.bdo.ca/careers
+MNP | consulting,finance | national | 2 | https://www.mnp.ca/en/careers
+Doane Grant Thornton | consulting,finance | national | 2 | https://www.doanegrantthornton.ca/careers/
+RSM Canada | consulting,finance | ON | 3 | https://rsmcanada.com/careers.html
+McKinsey & Company | consulting | ON | 3 | https://www.mckinsey.com/careers
+WSP | engineering | national | 1 | https://www.wsp.com/en-ca/careers
+Stantec | engineering | national | 1 | https://www.stantec.com/en/careers
+AtkinsRealis | engineering | national | 2 | https://www.atkinsrealis.com/en/careers
+Hatch | engineering | ON | 2 | https://www.hatch.com/en/Careers
+AECOM | engineering | national | 2 | https://aecom.jobs
+Jacobs | engineering | ON | 3 | https://careers.jacobs.com
+Arcadis | engineering | ON | 3 | https://www.arcadis.com/en-ca/careers
+Dillon Consulting | engineering | ON,Windsor | 3 | https://www.dillon.ca/careers
+# Retail & consumer
+Loblaw Companies | retail | national | 1 | https://careers.loblaw.ca
+Shoppers Drug Mart | retail,pharmacy | national | 1 | https://careers.shoppersdrugmart.ca
+Sobeys | retail | national | 1 | https://careers.sobeys.com
+Metro Inc | retail | ON,QC | 1 | https://corpo.metro.ca/en/careers.html
+Walmart Canada | retail | national | 1 | https://careers.walmart.ca
+Costco Canada | retail | national | 1 | https://www.costco.ca/jobs.html
+Canadian Tire Corporation | retail | national | 1 | https://corp.canadiantire.ca/English/careers
+Home Depot Canada | retail | national | 1 | https://careers.homedepot.ca
+RONA | retail | national | 2 | https://www.rona.ca/en/careers
+Best Buy Canada | retail | national | 2 | https://jobs.bestbuy.ca
+Indigo | retail | national | 3 | https://www.indigo.ca/en-ca/careers/
+Lululemon | retail | BC,national | 2 | https://careers.lululemon.com
+Aritzia | retail | BC,national | 3 | https://careers.aritzia.com
+Roots | retail | ON | 3 | https://www.roots.com/ca/en/careers
+Dollarama | retail | national | 2 | https://www.dollarama.com/en-CA/careers
+Giant Tiger | retail | ON | 2 | https://www.gianttiger.com/pages/careers
+London Drugs | retail | BC,AB | 3 | https://www.londondrugs.com/careers
+Save-On-Foods | retail | BC,AB | 2 | https://www.saveonfoods.com/sm/pickup/rsid/1982/careers
+Rexall | retail,pharmacy | ON | 3 | https://www.rexall.ca/careers
+Staples Canada | retail | national | 3 | https://www.staples.ca/pages/careers
+TJX Canada (Winners, HomeSense, Marshalls) | retail | national | 2 | https://jobs.tjx.com
+IKEA Canada | retail | national | 2 | https://www.ikea.com/ca/en/this-is-ikea/work-with-us/
+Princess Auto | retail | national | 3 | https://www.princessauto.com/en/careers
+Couche-Tard / Circle K | retail | national | 2 | https://www.couche-tard.com/careers
+LCBO | retail,government | ON | 1 | https://www.lcbo.com/en/careers
+The Beer Store | retail | ON | 3 | https://www.thebeerstore.ca/careers/
+SAQ | retail,government | QC | 3 | https://www.saq.com/en/careers
+Coca-Cola Canada Bottling | consumer,manufacturing | national | 2 | https://www.cokecanada.com/careers
+PepsiCo | consumer,manufacturing | national | 2 | https://www.pepsicojobs.com
+Saputo | food,manufacturing | QC,national | 2 | https://www.saputo.com/en/careers
+Maple Leaf Foods | food,manufacturing | ON | 2 | https://www.mapleleaffoods.com/careers/
+McCain Foods | food,manufacturing | NB,ON | 2 | https://www.mccain.ca/careers/
+Nestle Canada | food,manufacturing | ON | 3 | https://www.nestle.ca/en/jobs
+Kraft Heinz | food,manufacturing | ON | 3 | https://careers.kraftheinz.com
+Unilever | consumer | ON | 3 | https://careers.unilever.com
+Procter & Gamble | consumer | ON | 2 | https://www.pgcareers.com
+L'Oreal Canada | consumer | QC | 3 | https://careers.loreal.com
+Molson Coors | food,manufacturing | ON,QC | 3 | https://www.molsoncoors.com/careers
+Labatt | food,manufacturing | ON | 3 | https://www.labatt.com/careers
+Hiram Walker (Pernod Ricard) | food,manufacturing | Windsor | 2 | https://www.pernod-ricard.com/en/careers
+Olymel | food,manufacturing | QC | 3 | https://www.olymel.com/en/careers/
+Mastronardi Produce | agriculture,food | Windsor-Essex | 2 | https://www.sunset.ca/careers
+# Hospitality & food service
+Tim Hortons (RBI) | hospitality | national | 1 | https://careers.rbi.com
+McDonald's Canada | hospitality | national | 2 | https://www.mcdonalds.com/ca/en-ca/careers.html
+Starbucks Canada | hospitality | national | 2 | https://careers.starbucks.ca
+Recipe Unlimited | hospitality | national | 3 | https://www.recipeunlimited.com/careers/
+A&W Canada | hospitality | national | 3 | https://www.aw.ca/careers
+Accor (Fairmont) | hospitality | national | 2 | https://careers.accor.com
+Marriott | hospitality | national | 2 | https://careers.marriott.com
+Hilton | hospitality | national | 2 | https://jobs.hilton.com
+Caesars Windsor | hospitality | Windsor | 1 | https://www.caesars.com/caesars-windsor/careers
+Great Canadian Entertainment | hospitality | ON | 3 | https://www.gcgaming.com/careers
+Cineplex | hospitality | national | 2 | https://www.cineplex.com/Careers
+Canada's Wonderland | hospitality | ON | 2 | https://www.canadaswonderland.com/jobs
+Aramark Canada | hospitality | national | 2 | https://careers.aramark.ca
+Compass Group Canada | hospitality | national | 2 | https://www.compass-canada.com/careers/
+Sodexo Canada | hospitality | national | 3 | https://ca.sodexo.com/careers.html
+MLSE | hospitality,sports | Toronto | 2 | https://www.mlse.com/careers
+OLG | government,hospitality | ON | 2 | https://www.olg.ca/en/about-olg/careers.html
+# Healthcare, labs, pharma
+University Health Network | healthcare | Toronto | 1 | https://www.uhn.ca/Careers
+Sunnybrook Health Sciences Centre | healthcare | Toronto | 1 | https://sunnybrook.ca/careers/
+Windsor Regional Hospital | healthcare | Windsor | 1 | https://www.wrh.on.ca/careers
+Hotel-Dieu Grace Healthcare | healthcare | Windsor | 1 | https://www.hdgh.org/careers
+SickKids | healthcare | Toronto | 1 | https://www.sickkids.ca/en/careers/
+Unity Health Toronto | healthcare | Toronto | 2 | https://unityhealth.to/careers/
+Sinai Health | healthcare | Toronto | 2 | https://www.sinaihealth.ca/careers
+Hamilton Health Sciences | healthcare | Hamilton | 2 | https://www.hamiltonhealthsciences.ca/careers/
+St. Joseph's Healthcare Hamilton | healthcare | Hamilton | 3 | https://www.stjoes.ca/careers
+London Health Sciences Centre | healthcare | London | 2 | https://www.lhsc.on.ca/careers
+The Ottawa Hospital | healthcare | Ottawa | 2 | https://www.ottawahospital.on.ca/en/careers/
+CHEO | healthcare | Ottawa | 3 | https://www.cheo.on.ca/en/careers/careers.aspx
+Kingston Health Sciences Centre | healthcare | Kingston | 3 | https://kingstonhsc.ca/careers
+Trillium Health Partners | healthcare | Mississauga | 2 | https://trilliumhealthpartners.ca/careers/
+William Osler Health System | healthcare | Brampton | 2 | https://www.williamoslerhs.ca/careers
+Scarborough Health Network | healthcare | Toronto | 3 | https://www.shn.ca/careers/
+North York General Hospital | healthcare | Toronto | 3 | https://www.nygh.on.ca/careers
+Humber River Health | healthcare | Toronto | 3 | https://www.hrh.ca/careers/
+Mackenzie Health | healthcare | ON | 3 | https://www.mackenziehealth.ca/careers
+Toronto East Health Network | healthcare | Toronto | 3 | https://www.tehn.ca/careers
+CAMH | healthcare | Toronto | 2 | https://www.camh.ca/en/camh-careers
+Waterloo Regional Health Network | healthcare | Kitchener | 3 | https://www.wrhn.ca/careers
+Niagara Health | healthcare | Niagara | 3 | https://www.niagarahealth.on.ca/site/careers
+Health Sciences North | healthcare | Sudbury | 3 | https://hsnsudbury.ca/en/Careers
+Erie Shores HealthCare | healthcare | Windsor-Essex | 2 | https://www.eriehealth.ca/careers/
+Chatham-Kent Health Alliance | healthcare | Chatham | 3 | https://www.ckha.on.ca/careers
+Bluewater Health | healthcare | Sarnia | 3 | https://www.bluewaterhealth.ca/careers
+Alberta Health Services | healthcare | AB | 1 | https://www.albertahealthservices.ca/careers/careers.aspx
+Vancouver Coastal Health | healthcare | BC | 2 | https://careers.vch.ca
+Fraser Health | healthcare | BC | 2 | https://careers.fraserhealth.ca
+Providence Health Care | healthcare | BC | 3 | https://careers.providencehealthcare.org
+Nova Scotia Health | healthcare | NS | 2 | https://www.nshealth.ca/careers
+Shared Health Manitoba | healthcare | MB | 3 | https://sharedhealthmb.ca/careers/
+Saskatchewan Health Authority | healthcare | SK | 3 | https://www.saskhealthauthority.ca/careers
+Horizon Health Network | healthcare | NB | 3 | https://horizonnb.ca/careers/
+Interior Health | healthcare | BC | 3 | https://jobs.interiorhealth.ca
+Island Health | healthcare | BC | 3 | https://www.islandhealth.ca/careers
+McGill University Health Centre | healthcare | QC | 3 | https://muhc.ca/careers
+Bayshore HealthCare | healthcare | national | 2 | https://www.bayshore.ca/careers/
+VHA Home HealthCare | healthcare | ON | 3 | https://www.vha.ca/careers/
+SE Health | healthcare | ON | 3 | https://sehc.com/careers
+ParaMed | healthcare | ON | 3 | https://www.paramed.com/careers/
+CBI Health | healthcare | national | 3 | https://www.cbi.ca/careers
+Extendicare | healthcare | national | 2 | https://www.extendicare.com/careers/
+Sienna Senior Living | healthcare | ON | 3 | https://www.siennaliving.ca/careers
+Chartwell Retirement Residences | healthcare | national | 2 | https://chartwell.com/careers
+LifeLabs | healthcare | ON,BC | 1 | https://www.lifelabs.com/careers/
+Dynacare | healthcare | ON | 1 | https://www.dynacare.ca/careers
+Canadian Blood Services | healthcare | national | 2 | https://www.blood.ca/en/careers
+Ontario Health | healthcare,government | ON | 2 | https://www.ontariohealth.ca/careers
+Ornge | healthcare | ON | 3 | https://www.ornge.ca/careers
+Medtronic | healthcare,manufacturing | ON | 3 | https://www.medtronic.com/ca-en/about/careers.html
+Apotex | pharma | ON | 2 | https://www.apotex.com/global/careers
+Sanofi | pharma | ON | 3 | https://www.sanofi.com/en/careers
+AstraZeneca | pharma | ON | 3 | https://careers.astrazeneca.com
+Pfizer | pharma | QC | 3 | https://www.pfizer.ca/en/careers
+Bausch Health | pharma | QC | 3 | https://www.bauschhealth.com/careers
+Roche | pharma | ON | 3 | https://careers.roche.com
+# Transport & logistics
+CN | transport | national | 1 | https://www.cn.ca/en/careers/
+CPKC | transport | national | 1 | https://www.cpkcr.com/en/careers
+Air Canada | transport | national | 1 | https://careers.aircanada.com
+WestJet | transport | national | 1 | https://www.westjet.com/en-ca/about-us/careers
+Porter Airlines | transport | ON | 2 | https://www.flyporter.com/en-ca/careers
+Air Transat | transport | QC | 3 | https://www.airtransat.com/en-CA/careers
+Jazz Aviation | transport | NS,national | 3 | https://www.flyjazz.ca/en/home/careers
+Purolator | logistics | national | 1 | https://www.purolator.com/en/careers
+Canada Post | logistics,government | national | 1 | https://www.canadapost-postescanada.ca/cpc/en/our-company/careers.page
+FedEx | logistics | national | 2 | https://careers.fedex.com
+UPS Canada | logistics | national | 2 | https://www.jobs-ups.ca
+DHL | logistics | national | 2 | https://careers.dhl.com
+Metrolinx | transport,government | ON | 1 | https://www.metrolinx.com/en/about-us/careers
+TTC | transport,government | Toronto | 1 | https://www.ttc.ca/jobs
+VIA Rail | transport | national | 2 | https://www.viarail.ca/en/about-via-rail/careers
+Toronto Pearson (GTAA) | transport | Toronto | 2 | https://www.torontopearson.com/en/corporate/careers
+NAV CANADA | transport | national | 2 | https://www.navcanada.ca/en/careers.aspx
+TFI International | logistics | QC,national | 3 | https://tfiintl.com/careers
+Day & Ross | logistics | NB,national | 3 | https://dayross.com/careers
+Bison Transport | logistics | MB | 3 | https://www.bisontransport.com/careers/
+Alstom | transport,manufacturing | QC,ON | 2 | https://www.alstom.com/careers
+# Energy, utilities, mining
+Hydro One | utilities | ON | 1 | https://www.hydroone.com/about/careers
+Ontario Power Generation | utilities | ON | 1 | https://www.opg.com/careers/
+Enbridge | energy | national | 1 | https://www.enbridge.com/careers
+TC Energy | energy | AB | 1 | https://www.tcenergy.com/careers/
+Suncor | energy | AB | 1 | https://www.suncor.com/en-ca/careers
+Bruce Power | utilities | ON | 1 | https://www.brucepower.com/careers/
+Hydro-Quebec | utilities | QC | 2 | https://www.hydroquebec.com/emplois/en/
+BC Hydro | utilities | BC | 2 | https://www.bchydro.com/careers.html
+Toronto Hydro | utilities | Toronto | 2 | https://www.torontohydro.com/careers
+Alectra Utilities | utilities | ON | 2 | https://alectra.com/careers
+ENWIN Utilities | utilities | Windsor | 2 | https://enwin.com/careers/
+Hydro Ottawa | utilities | Ottawa | 3 | https://hydroottawa.com/en/about-us/careers
+IESO | utilities | ON | 2 | https://www.ieso.ca/en/Corporate-IESO/Careers
+Cenovus | energy | AB | 2 | https://www.cenovus.com/Careers
+Imperial Oil | energy | AB | 2 | https://www.imperialoil.ca/en-CA/Company/Careers
+Canadian Natural Resources | energy | AB | 2 | https://www.cnrl.com/careers/
+ATCO | utilities | AB | 2 | https://www.atco.com/en-ca/about-us/careers.html
+FortisBC | utilities | BC | 3 | https://www.fortisbc.com/about-us/careers
+Nova Scotia Power | utilities | NS | 3 | https://www.nspower.ca/about-us/careers
+Capital Power | utilities | AB | 3 | https://www.capitalpower.com/careers/
+TransAlta | utilities | AB | 3 | https://transalta.com/careers/
+Pembina Pipeline | energy | AB | 3 | https://www.pembina.com/careers/
+Parkland | energy | AB | 3 | https://www.parkland.ca/en/careers
+Cameco | mining | SK | 2 | https://www.cameco.com/careers
+Nutrien | mining,agriculture | SK | 2 | https://www.nutrien.com/careers
+Teck Resources | mining | BC | 2 | https://www.teck.com/careers/
+Vale Canada | mining | ON | 3 | https://www.vale.com/canada/careers
+Agnico Eagle | mining | ON | 3 | https://www.agnicoeagle.com/English/careers/
+Canadian Nuclear Laboratories | science,utilities | ON | 2 | https://www.cnl.ca/careers/
+# Manufacturing, automotive, aerospace, defence
+Bombardier | aerospace,manufacturing | QC,ON | 1 | https://careers.bombardier.com
+CAE | aerospace,tech | QC | 1 | https://www.cae.com/careers/
+Magna International | automotive,manufacturing | ON | 1 | https://www.magna.com/careers
+Linamar | automotive,manufacturing | ON | 1 | https://www.linamar.com/careers
+Ford Motor Company of Canada | automotive,manufacturing | ON,Windsor | 1 | https://www.ford.ca/careers/
+General Motors Canada | automotive,manufacturing | ON | 1 | https://search-careers.gm.com
+Stellantis Canada | automotive,manufacturing | Windsor,ON | 1 | https://www.stellantis.com/en/careers
+Toyota Motor Manufacturing Canada | automotive,manufacturing | ON | 1 | https://www.tmmc.ca/en/careers
+Honda Canada | automotive,manufacturing | ON | 1 | https://www.hondacareers.ca
+NextStar Energy | automotive,manufacturing | Windsor | 1 | https://www.nextstarenergy.ca/careers
+Valiant TMS | manufacturing | Windsor | 2 | https://valiant-tms.com/careers/
+Narmco Group | automotive,manufacturing | Windsor | 3 | https://www.narmco.com/careers
+CenterLine (Windsor) | manufacturing | Windsor | 3 | https://www.cntrline.com/careers
+Martinrea | automotive,manufacturing | ON | 2 | https://www.martinrea.com/careers/
+ABC Technologies | automotive,manufacturing | ON | 3 | https://abctechnologies.com/careers/
+Pratt & Whitney Canada | aerospace | QC | 2 | https://prattwhitney.com/en/careers
+Bell Textron Canada | aerospace | QC | 3 | https://www.bellflight.com/company/careers
+Heroux-Devtek | aerospace | QC | 3 | https://www.herouxdevtek.com/en/careers/
+Airbus Canada | aerospace | QC | 2 | https://www.airbus.com/en/careers
+De Havilland Canada | aerospace | ON | 3 | https://dehavilland.com/en/careers
+Lockheed Martin Canada | aerospace,defence | NS,ON | 3 | https://www.lockheedmartin.com/en-ca/careers.html
+General Dynamics Land Systems - Canada | defence,manufacturing | London | 2 | https://www.gdlscanada.ca/careers
+Irving Shipbuilding | manufacturing | NS | 3 | https://www.shipsforcanada.ca/careers
+Seaspan | manufacturing | BC | 3 | https://www.seaspan.com/careers/
+BRP | manufacturing | QC | 2 | https://www.brp.com/en/careers.html
+NFI Group | manufacturing | MB | 3 | https://www.nfigroup.com/careers
+Canada Goose | manufacturing,retail | ON | 3 | https://www.canadagoose.com/ca/en/careers.html
+Gildan | manufacturing | QC | 3 | https://gildancorp.com/en/careers/
+West Fraser | manufacturing | BC | 3 | https://www.westfraser.com/careers
+Canfor | manufacturing | BC | 3 | https://www.canfor.com/careers
+Stelco | manufacturing | ON | 3 | https://www.stelco.com/careers/
+ArcelorMittal Dofasco | manufacturing | Hamilton | 2 | https://dofasco.arcelormittal.com/careers
+Algoma Steel | manufacturing | ON | 3 | https://www.algoma.com/careers/
+Cascades | manufacturing | QC | 3 | https://www.cascades.com/en/careers
+CCL Industries | manufacturing | ON | 3 | https://www.cclind.com/careers/
+Husky Technologies | manufacturing | ON | 3 | https://www.husky.co/en/careers/
+ATS Corporation | manufacturing | ON | 2 | https://www.atsautomation.com/en/careers
+3M Canada | manufacturing | ON | 3 | https://www.3m.ca/3M/en_CA/careers-ca/
+Siemens Canada | manufacturing,tech | ON | 2 | https://www.siemens.com/ca/en/company/jobs.html
+Schneider Electric | manufacturing | ON | 3 | https://www.se.com/ca/en/about-us/careers/overview.jsp
+ABB | manufacturing | QC | 3 | https://careers.abb
+Honeywell | manufacturing | ON | 3 | https://careers.honeywell.com
+GE Vernova | manufacturing,utilities | ON | 3 | https://careers.gevernova.com
+# Construction, trades, real estate, facilities
+EllisDon | construction | ON,national | 1 | https://www.ellisdon.com/careers
+PCL Construction | construction | national | 1 | https://www.pcl.com/ca/en/careers
+Aecon | construction | national | 1 | https://www.aecon.com/careers
+Graham Construction | construction | AB,national | 2 | https://www.grahambuilds.com/careers/
+Ledcor | construction | national | 2 | https://www.ledcor.com/careers
+Bird Construction | construction | national | 2 | https://www.bird.ca/careers
+Pomerleau | construction | QC | 2 | https://www.pomerleau.ca/en/careers
+Kiewit | construction | national | 3 | https://www.kiewit.com/careers/
+Chandos Construction | construction | AB | 3 | https://www.chandos.com/careers/
+Dufferin Construction | construction | ON | 3 | https://www.dufferinconstruction.com/careers
+Mattamy Homes | construction | ON | 3 | https://mattamyhomes.com/careers
+Lafarge Canada | construction,manufacturing | national | 3 | https://www.lafarge.ca/en/careers
+Black & McDonald | construction,trades | national | 2 | https://www.blackandmcdonald.com/careers/
+Modern Niagara | construction,trades | national | 3 | https://www.modernniagara.com/careers/
+Enercare | trades | ON | 2 | https://www.enercare.ca/careers
+Reliance Home Comfort | trades | ON | 3 | https://www.reliancehomecomfort.com/careers/
+Colliers | real-estate | ON | 3 | https://www.colliers.com/en-ca/careers
+CBRE | real-estate | national | 3 | https://careers.cbre.com
+Cadillac Fairview | real-estate | ON | 3 | https://www.cadillacfairview.com/en_CA/careers.html
+Oxford Properties | real-estate | ON | 3 | https://www.oxfordproperties.com/careers
+RioCan | real-estate | ON | 3 | https://www.riocan.com/careers
+GDI Integrated Facility Services | facilities | national | 3 | https://www.gdi.com/careers
+# Government & public sector
+Government of Canada (GC Jobs) | government | national | 1 | https://www.canada.ca/en/services/jobs/opportunities/government.html
+Ontario Public Service | government | ON | 1 | https://www.gojobs.gov.on.ca/Jobs.aspx
+BC Public Service | government | BC | 2 | https://www2.gov.bc.ca/gov/content/careers-myhr
+Government of Alberta | government | AB | 2 | https://jobs.alberta.ca
+Government of Nova Scotia | government | NS | 3 | https://jobs.novascotia.ca
+Government of Manitoba | government | MB | 3 | https://www.gov.mb.ca/govjobs/
+Government of New Brunswick | government | NB | 3 | https://www.ere.gnb.ca
+City of Toronto | government | Toronto | 1 | https://jobs.toronto.ca
+City of Windsor | government | Windsor | 1 | https://www.citywindsor.ca/cityhall/humanresources/employment-opportunities
+City of Ottawa | government | Ottawa | 1 | https://jobs-emplois.ottawa.ca
+City of Mississauga | government | Mississauga | 2 | https://www.mississauga.ca/council/jobs-and-careers/
+City of Brampton | government | Brampton | 2 | https://www.brampton.ca/EN/City-Hall/Careers/Pages/Welcome.aspx
+City of Hamilton | government | Hamilton | 2 | https://www.hamilton.ca/jobs-city
+City of London | government | London | 2 | https://london.ca/government/careers
+City of Vancouver | government | BC | 2 | https://vancouver.ca/your-government/working-for-the-city.aspx
+City of Calgary | government | AB | 2 | https://www.calgary.ca/careers.html
+City of Edmonton | government | AB | 2 | https://www.edmonton.ca/city_government/jobs
+City of Winnipeg | government | MB | 3 | https://www.winnipeg.ca/hr/
+Halifax Regional Municipality | government | NS | 3 | https://www.halifax.ca/home/careers
+Region of Peel | government | ON | 2 | https://www.peelregion.ca/jobs/
+York Region | government | ON | 2 | https://www.york.ca/york-region/careers
+Region of Waterloo | government | ON | 3 | https://www.regionofwaterloo.ca/en/regional-government/careers.aspx
+Durham Region | government | ON | 3 | https://www.durham.ca/en/regional-government/careers.aspx
+Halton Region | government | ON | 3 | https://www.halton.ca/The-Region/Careers
+County of Essex | government | Windsor-Essex | 2 | https://www.countyofessex.ca/en/county-government/careers.aspx
+Town of LaSalle | government | Windsor-Essex | 3 | https://www.lasalle.ca/en/town-hall/careers.aspx
+Town of Tecumseh | government | Windsor-Essex | 3 | https://www.tecumseh.ca/en/town-hall/careers.aspx
+Town of Lakeshore | government | Windsor-Essex | 3 | https://www.lakeshore.ca/en/town-hall/careers.aspx
+Windsor-Essex County Health Unit | government,healthcare | Windsor | 2 | https://www.wechu.org/about-us/careers
+Windsor Police Service | government | Windsor | 2 | https://www.police.windsor.on.ca/join-us
+Toronto Police Service | government | Toronto | 3 | https://www.tps.ca/careers/
+Toronto Public Library | government | Toronto | 3 | https://www.torontopubliclibrary.ca/about-the-library/careers/
+CMHC | government | national | 2 | https://www.cmhc-schl.gc.ca/about-us/careers
+CBC/Radio-Canada | media,government | national | 2 | https://cbc.radio-canada.ca/en/working-at-cbc-radio-canada
+WSIB | government | ON | 2 | https://www.wsib.ca/en/careers
+# Education
+University of Toronto | education | Toronto | 1 | https://jobs.utoronto.ca
+University of Windsor | education | Windsor | 1 | https://www.uwindsor.ca/humanresources/careers
+St. Clair College | education | Windsor | 1 | https://www.stclaircollege.ca/careers
+University of Waterloo | education | Waterloo | 1 | https://uwaterloo.ca/human-resources/careers
+McMaster University | education | Hamilton | 2 | https://hr.mcmaster.ca/careers/
+Western University | education | London | 2 | https://www.uwo.ca/hr/careers/
+Queen's University | education | Kingston | 2 | https://www.queensu.ca/humanresources/careers
+University of Ottawa | education | Ottawa | 2 | https://www.uottawa.ca/about-us/careers
+Carleton University | education | Ottawa | 2 | https://carleton.ca/hr/careers/
+York University | education | Toronto | 2 | https://www.yorku.ca/hr/careers/
+Toronto Metropolitan University | education | Toronto | 2 | https://www.torontomu.ca/careers/
+Ontario Tech University | education | Oshawa | 3 | https://ontariotechu.ca/about/careers/
+Wilfrid Laurier University | education | Waterloo | 3 | https://www.wlu.ca/about/working-at-laurier/
+University of Guelph | education | Guelph | 3 | https://www.uoguelph.ca/hr/careers-guelph
+Brock University | education | ON | 3 | https://brocku.ca/human-resources/careers/
+University of British Columbia | education | BC | 2 | https://careers.ubc.ca
+Simon Fraser University | education | BC | 3 | https://www.sfu.ca/human-resources/careers.html
+University of Alberta | education | AB | 2 | https://www.ualberta.ca/en/careers/index.html
+University of Calgary | education | AB | 2 | https://careers.ucalgary.ca
+McGill University | education | QC | 2 | https://www.mcgill.ca/careers/
+Concordia University | education | QC | 3 | https://www.concordia.ca/hr/careers.html
+Dalhousie University | education | NS | 3 | https://www.dal.ca/faculty-staff/hr/careers.html
+University of Manitoba | education | MB | 3 | https://umanitoba.ca/careers
+University of Saskatchewan | education | SK | 3 | https://careers.usask.ca
+Humber Polytechnic | education | Toronto | 2 | https://humber.ca/careers
+Seneca Polytechnic | education | Toronto | 2 | https://www.senecapolytechnic.ca/careers.html
+George Brown College | education | Toronto | 2 | https://www.georgebrown.ca/careers
+Sheridan College | education | ON | 2 | https://www.sheridancollege.ca/careers
+Centennial College | education | Toronto | 3 | https://www.centennialcollege.ca/about-centennial/careers
+Conestoga College | education | ON | 2 | https://www.conestogac.on.ca/careers
+Fanshawe College | education | London | 2 | https://www.fanshawec.ca/about-fanshawe/careers
+Algonquin College | education | Ottawa | 3 | https://www.algonquincollege.com/hr/careers/
+Mohawk College | education | Hamilton | 3 | https://www.mohawkcollege.ca/careers
+Durham College | education | Oshawa | 3 | https://durhamcollege.ca/about/careers
+Lambton College | education | Sarnia | 3 | https://www.lambtoncollege.ca/careers/
+BCIT | education | BC | 3 | https://www.bcit.ca/careers/
+SAIT | education | AB | 3 | https://www.sait.ca/about-sait/careers
+NAIT | education | AB | 3 | https://www.nait.ca/nait/about/careers
+Toronto District School Board | education | Toronto | 1 | https://www.tdsb.on.ca/Careers
+Toronto Catholic District School Board | education | Toronto | 2 | https://www.tcdsb.org/careers
+Greater Essex County District School Board | education | Windsor | 1 | https://www.publicboard.ca/careers
+Windsor-Essex Catholic District School Board | education | Windsor | 1 | https://www.wecdsb.on.ca/careers
+Peel District School Board | education | ON | 2 | https://www.peelschools.org/careers
+York Region District School Board | education | ON | 2 | https://www2.yrdsb.ca/careers
+Ottawa-Carleton District School Board | education | Ottawa | 2 | https://ocdsb.ca/careers
+Apply to Education | education | ON | 1 | https://www.applytoeducation.com
+YMCA of Greater Toronto | nonprofit,childcare | ON | 2 | https://ymcagta.org/careers
+Kids & Company | childcare | ON | 3 | https://www.kidsandcompany.com/careers/
+# Non-profit & social services, media
+Canadian Red Cross | nonprofit | national | 2 | https://www.redcross.ca/about-us/careers
+United Way Greater Toronto | nonprofit | Toronto | 3 | https://www.unitedwaygt.org/careers/
+The Salvation Army Canada | nonprofit | national | 2 | https://salvationarmy.ca/careers/
+CNIB | nonprofit | national | 3 | https://www.cnib.ca/en/careers
+Canadian Cancer Society | nonprofit | national | 3 | https://cancer.ca/en/about-us/careers
+Heart & Stroke | nonprofit | national | 3 | https://www.heartandstroke.ca/what-we-do/careers
+Habitat for Humanity Canada | nonprofit | national | 3 | https://habitat.ca/en/careers
+Children's Aid Society of Toronto | nonprofit | Toronto | 3 | https://www.torontocas.ca/careers
+Community Living Windsor | nonprofit | Windsor | 2 | https://www.clwindsor.org/careers
+CMHA Windsor-Essex | nonprofit,healthcare | Windsor | 2 | https://windsoressex.cmha.ca/careers/
+World Vision Canada | nonprofit | ON | 3 | https://www.worldvision.ca/about-us/careers
+St. John Ambulance | nonprofit | national | 3 | https://www.sja.ca/en/careers
+Daily Bread Food Bank | nonprofit | Toronto | 3 | https://www.dailybread.ca/about/careers/
+Corus Entertainment | media | ON | 3 | https://www.corusent.com/careers/
+The Globe and Mail | media | ON | 3 | https://www.theglobeandmail.com/about/careers/

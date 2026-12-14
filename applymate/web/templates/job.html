@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% set active = 'jobs' %}
+{% block title %}{{ j.title }} · {{ j.company }}{% endblock %}
+{% block body %}
+<div class="single">
+  <p class="sm"><a href="/p/{{ p.id }}/jobs">← All jobs</a></p>
+  <section class="pane solo">{% include "_pane.html" %}</section>
+</div>
+{% endblock %}

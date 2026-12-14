@@ -1,0 +1,19 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+# personal data — never commit
+profiles/
+data/
+logs/
+users.yaml
+
+# server secrets
+deploy/server.env
+deploy/backups/
+
+.DS_Store

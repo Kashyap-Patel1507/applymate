@@ -1,0 +1,140 @@
+{% macro tier(score) -%}
+{%- if score is none -%}lo{%- elif score >= 65 -%}hi{%- elif score >= 45 -%}mid{%- else -%}lo{%- endif -%}
+{%- endmacro %}
+
+{% macro tier_label(score) -%}
+{%- if score is none -%}NOT SCORED{%- elif score >= 80 -%}STRONG MATCH{%- elif score >= 65 -%}GOOD MATCH{%- elif score >= 45 -%}FAIR MATCH{%- else -%}LOW MATCH{%- endif -%}
+{%- endmacro %}
+
+{% macro ring(score, size='') %}
+{% set s = (score or 0) | round | int %}
+<div class="ring {{ size }} {{ tier(score) }}" role="img" aria-label="Match score {{ s }} out of 100">
+  <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.9"/>
+    <circle class="val" cx="18" cy="18" r="15.9" pathLength="100" stroke-dasharray="{{ s }} 100"/></svg>
+  <div class="num"><span>{{ s }}<small>%</small></span></div>
+</div>
+{% endmacro %}
+
+{% macro score_badge(score) %}<span class="sbadge {{ tier(score) }}">{{ '%.0f' | format(score) if score is not none else '–' }}</span>{% endmacro %}
+
+{% macro logo(name, size='') %}<span class="logo {{ size }} av-{{ (name or '?') | length % 8 }}" aria-hidden="true">{{ (name or '?')[:1] | upper }}</span>{% endmacro %}
+
+{% macro bar(pct, cls='') %}<svg class="bar {{ cls }}" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6" rx="3"/><rect class="fill" width="{{ pct }}" height="6" rx="3"/></svg>{% endmacro %}
+
+{% macro doc_buttons(p, j, doc) %}
+<div class="docbtns" data-job="{{ j.id }}" data-profile="{{ p.id }}">
+  <button class="btn sm dark" data-generate>{{ 'Regenerate' if doc else 'Generate' }}</button>
+  {% if doc %}
+  <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/resume">Resume PDF</a>
+  <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/cover">Cover letter PDF</a>
+  <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/zip">Both (.zip)</a>
+  <a class="btn sm ghost" href="/p/{{ p.id }}/job/{{ j.id }}#notes">Match notes</a>
+  {% else %}
+  <button class="btn sm" disabled title="Not generated yet">Resume PDF</button>
+  <button class="btn sm" disabled title="Not generated yet">Cover letter PDF</button>
+  <button class="btn sm" disabled title="Not generated yet">Both (.zip)</button>
+  <span class="muted sm">Not generated yet</span>
+  {% endif %}
+  <span class="genstatus" aria-live="polite"></span>
+</div>
+{% endmacro %}
+
+{% macro status_select(p, j) %}
+<select class="status" data-status data-job="{{ j.id }}" data-profile="{{ p.id }}" aria-label="Application status">
+  {% for s in STATUSES %}<option value="{{ s }}" {{ 'selected' if (j.app_status or 'new') == s }}>{{ s | nice }}</option>{% endfor %}
+</select>
+{% endmacro %}
+
+{% macro job_meta(j) %}
+<span class="tag">{{ (j.job_type or '?') | nice }}</span>
+{% if j.term_start %}<span class="tag">Term {{ j.term_start }}{% if j.term_lengths %} · {{ j.term_lengths | join('/') }} mo{% endif %}</span>{% endif %}
+{% if j.seniority %}<span class="tag soft">{{ j.seniority | nice }}</span>{% endif %}
+{% set fl = (FIELDS.get(j.field) or {}).get('label') or j.field %}{% if fl %}<span class="tag soft">{{ fl }}</span>{% endif %}
+{% if j.work_mode %}<span class="tag soft">{{ j.work_mode | nice }}</span>{% endif %}
+{% endmacro %}
+
+{% macro location(j) %}{{ j.city or '' }}{% if j.province %}, {{ j.province }}{% endif %}{% if not j.city and not j.province %}{{ 'Canada' if j.country == 'Canada' else (j.location_raw or '') }}{% endif %}{% if j.work_mode == 'remote' %} (remote){% endif %}{% endmacro %}
+
+{% macro i_pin() %}<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>{% endmacro %}
+{% macro i_case() %}<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>{% endmacro %}
+{% macro i_home() %}<svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>{% endmacro %}
+{% macro i_cash() %}<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>{% endmacro %}
+{% macro i_level() %}<svg viewBox="0 0 24 24"><path d="M4 20h4v-6H4zM10 20h4V9h-4zM16 20h4V4h-4z"/></svg>{% endmacro %}
+{% macro i_cal() %}<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>{% endmacro %}
+{% macro i_heart() %}<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-8.6C1.3 8.4 3.2 5 6.6 5c2 0 3.4 1.1 4.1 2.3h2.6C14 6.1 15.4 5 17.4 5c3.4 0 5.3 3.4 3.8 6.4C19 15.6 12 20 12 20z"/></svg>{% endmacro %}
+{% macro i_x() %}<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>{% endmacro %}
+{% macro i_spark() %}<svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>{% endmacro %}
+
+{# a job card in the feed. Clicking it opens the detail drawer (pane_url); full_url is the no-JS fallback. #}
+{% macro job_card(p, j, public=False) %}
+{% set posted = j.posted_at or (j.first_seen or '')[:10] %}
+{% set pane_url = ('/job/' ~ j.id ~ '/pane') if public else ('/p/' ~ p.id ~ '/job/' ~ j.id ~ '/pane') %}
+{% set full_url = ('/job/' ~ j.id) if public else ('/p/' ~ p.id ~ '/job/' ~ j.id) %}
+{% set m = [] if public else (j.matched if j.matched is defined and j.matched is not none else (j.matched_json | fromjson)) %}
+{% set miss = [] if public else (j.missing if j.missing is defined and j.missing is not none else (j.missing_json | fromjson)) %}
+{% set pay = j | money %}
+<article class="jcard {{ 'flagged' if j.flagged }} {{ 'dim' if j.drop_reason }}" data-row="{{ j.id }}" data-open="{{ pane_url }}"
+         {% if not public %}data-jobctx data-job="{{ j.id }}" data-profile="{{ p.id }}"{% endif %}>
+  <div class="jc-main">
+    <div class="jc-top">
+      <span class="pill time">{{ posted | ago | nice }}</span>
+      {% if j.deadline %}<span class="pill dead">Closes {{ j.deadline }}</span>{% endif %}
+      {% if j.flagged %}<span class="pill flagp">⚑ Flagged</span>{% endif %}
+      {% if not public and (j.app_status or 'new') != 'new' %}<span class="pill stp">{{ j.app_status | nice }}</span>{% endif %}
+    </div>
+    <div class="jc-head">
+      {{ logo(j.company) }}
+      <div class="jc-names">
+        <a href="{{ full_url }}" class="jc-title" data-open-link>{{ j.title }}</a>
+        <div class="jc-co">{{ j.company }}{% set fl = (FIELDS.get(j.field) or {}).get('label') or j.field %}{% if fl %} · {{ fl }}{% endif %}</div>
+      </div>
+    </div>
+    <div class="jc-facts">
+      <span>{{ i_pin() }}{{ location(j) or 'Canada' }}</span>
+      <span>{{ i_home() }}{{ (j.work_mode or 'on-site') | nice }}</span>
+      <span>{{ i_case() }}{{ (j.job_type or '?') | nice }}</span>
+      <span>{{ i_cash() }}{{ pay or 'Pay not listed' }}</span>
+      {% if j.seniority %}<span>{{ i_level() }}{{ j.seniority | nice }}</span>{% endif %}
+      {% if j.term_start %}<span>{{ i_cal() }}{{ j.term_start }}{% if j.term_lengths %} · {{ j.term_lengths | join('/') }} mo{% endif %}</span>{% endif %}
+    </div>
+    {% if j.drop_reason %}<div class="whynot">Not in your matches: {{ j.drop_reason }}</div>{% endif %}
+    {% if m or miss %}<div class="kw">
+      {% for k in m[:5] %}<span class="chip have">✓ {{ k }}</span>{% endfor %}
+      {% for k in miss[:3] %}<span class="chip lack">✗ {{ k }}</span>{% endfor %}
+    </div>{% endif %}
+    <div class="jc-actions">
+      {% if not public %}
+      <button class="icbtn {{ 'on' if j.liked }}" data-mark="liked" data-on="{{ 1 if j.liked else 0 }}" aria-pressed="{{ 'true' if j.liked else 'false' }}" title="Like">{{ i_heart() }}<span class="lbl sr">Like</span></button>
+      <button class="icbtn" data-mark="hidden" data-on="{{ 1 if j.hidden else 0 }}" aria-pressed="{{ 'true' if j.hidden else 'false' }}" title="Not interested">{{ i_x() }}<span class="lbl sr">Hide</span></button>
+      <button class="btn sm soft" data-open-copilot>{{ i_spark() }} Ask copilot</button>
+      {% endif %}
+      <span class="grow"></span>
+      {% if public %}<a class="btn primary sm" href="{{ j.apply_url }}" target="_blank" rel="noopener noreferrer">Apply now ↗</a>
+      {% else %}<a class="btn primary sm" data-open-apply href="{{ full_url }}#apply">Apply now ↗</a>{% endif %}
+    </div>
+  </div>
+  {% if public %}
+  <div class="jc-score locked">
+    <div class="lockring">🔒</div>
+    <div class="tierlbl">YOUR MATCH</div>
+    <a class="btn sm dark" href="/signup">Sign up to see</a>
+  </div>
+  {% else %}
+  <div class="jc-score {{ tier(j.score) }}">
+    {{ ring(j.score) }}
+    <div class="tierlbl">{{ tier_label(j.score) }}</div>
+  </div>
+  {% endif %}
+</article>
+{% endmacro %}
+
+{# Find jobs results: the same cards #}
+{% macro job_table(p, rows, docs, qs=None, show_docs=True) %}
+<div class="feed">
+  {% for j in rows %}
+  {{ job_card(p, j) }}
+  {% else %}
+  <div class="empty"><b>No openings match.</b><br>Try loosening filters, or run <code>applymate fetch</code>.</div>
+  {% endfor %}
+</div>
+{% endmacro %}

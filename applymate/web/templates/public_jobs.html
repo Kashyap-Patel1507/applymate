@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_macros.html" import job_card %}
+{% set active = 'browse' %}
+{% block title %}Browse jobs · ApplyMate{% endblock %}
+{% block body %}
+<section class="pubhero">
+  <h1>Your next role, matched to you</h1>
+  <p>Real openings straight from employer career sites. <a href="/signup">Sign up</a> and see which ones fit your resume best.</p>
+</section>
+
+<form class="filterbar" method="get">
+  <div class="fb-search">
+    <input name="keywords" placeholder="Search title, skill or company" value="{{ params.keywords }}" aria-label="Title or keyword">
+    <input name="location" placeholder="City, province, Canada or remote" value="{{ params.location }}" aria-label="Location">
+    <button class="btn dark">Search</button>
+  </div>
+  <div class="fb-chips">
+    <select name="posted_within_days" aria-label="Date posted" class="{{ 'set' if params.posted_within_days }}"><option value="">Date posted</option>
+      {% for d, l in [(1,'Past 24 hours'),(3,'Past 3 days'),(7,'Past week'),(30,'Past month')] %}<option value="{{ d }}" {{ 'selected' if params.posted_within_days == d }}>{{ l }}</option>{% endfor %}</select>
+    <select name="seniority" aria-label="Experience level" class="{{ 'set' if params.seniority }}"><option value="">Experience level</option>{% for s in SENIORITIES %}<option value="{{ s }}" {{ 'selected' if params.seniority == s }}>{{ s | nice }}</option>{% endfor %}</select>
+    <select name="job_type" aria-label="Job type" class="{{ 'set' if params.job_type }}"><option value="">Job type</option>{% for t in JOB_TYPES %}<option value="{{ t }}" {{ 'selected' if params.job_type == t }}>{{ t | nice }}</option>{% endfor %}</select>
+    <select name="work_mode" aria-label="Work mode" class="{{ 'set' if params.work_mode }}"><option value="">Remote / on-site</option>{% for w in ['remote','hybrid','on-site'] %}<option value="{{ w }}" {{ 'selected' if params.work_mode == w }}>{{ w | nice }}</option>{% endfor %}</select>
+    <select name="field" aria-label="Field" class="{{ 'set' if params.field }}"><option value="">Industry</option>{% for iid, ind in INDUSTRIES.items() %}<option value="{{ iid }}" {{ 'selected' if params.field == iid }}>{{ ind[0] }}</option>{% endfor %}</select>
+    <input name="min_pay" type="number" step="0.01" min="0" placeholder="Min pay" value="{{ params.min_pay or '' }}" aria-label="Minimum pay (20 = $/hr, 60000 = $/yr)" title="20 = $/hr · 60000 = $/yr" class="{{ 'set' if params.min_pay }}">
+    <a href="/jobs" class="clear">Clear</a>
+  </div>
+</form>
+
+<div class="feedwrap">
+  <section class="feedcol">
+    <div class="feedmeta">
+      <span class="muted">{{ total }} job{{ '' if total == 1 else 's' }}</span>
+      {% set cur = q.get('sort', 'posted') %}
+      <label class="sortsel">Sort by
+        <select data-nav aria-label="Sort by">
+          {% for key, label, d in [('posted','Most recent','desc'),('pay','Highest pay','desc'),('deadline','Closing soon','asc'),('company','Company A–Z','asc')] %}
+          <option value="?{{ qs(sort=key, dir=d, page=None, sel=None) }}" {{ 'selected' if cur == key }}>{{ label }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div class="feed">
+      {% for r in rows %}
+      {{ job_card(None, r, True) }}
+      {% else %}
+      <div class="empty"><b>No openings match.</b><br>Try “Canada” as the location or clear some filters.</div>
+      {% endfor %}
+    </div>
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if page > 1 %}<a class="btn sm" href="?{{ qs(page=page - 1, sel=None) }}">← Previous</a>{% endif %}
+      <span class="muted sm">Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}<a class="btn sm" href="?{{ qs(page=page + 1, sel=None) }}">Next →</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+  <aside class="rail">
+    <section class="card railcard cta">
+      <h3>See your match on every job</h3>
+      <ul class="ticks">
+        <li>Match score with a full breakdown</li>
+        <li>Jobs ranked for your resume</li>
+        <li>Tailored resume &amp; cover letter</li>
+        <li>AI copilot for every posting</li>
+        <li>Track every application</li>
+      </ul>
+      <a class="btn primary" href="/signup">Sign up free</a>
+      <p class="sm muted">Have an account? <a href="/login">Log in</a></p>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block drawer %}{% if j is defined and j and open_drawer %}{% include "_public_pane.html" %}{% endif %}{% endblock %}

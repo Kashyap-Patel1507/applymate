@@ -1,0 +1,41 @@
+# FICTIONAL example (healthcare layout). Every fact in a master resume must be true for you.
+contact:
+  name: Alex Morgan
+  email: alex.morgan@example.com
+  phone: 519-555-0142
+  city: London
+  province: ON
+summary: Registered Practical Nurse with acute medical-surgical experience and a focus on safe, patient-centred care.
+licences_certifications:
+  - {name: Registered Practical Nurse (RPN), issuer: College of Nurses of Ontario, number: "1234567", date: 2023-06}
+  - {name: BLS, issuer: Heart and Stroke Foundation, date: 2025-01, expires: 2027-01}
+  - {name: WHMIS, date: 2024-09}
+skills:
+  Clinical: [medication administration, wound care, IV therapy, patient assessment, charting]
+  Systems: [Meditech, Epic]
+  Soft skills: [Communication, Teamwork]
+experience:
+  - title: Registered Practical Nurse
+    company: Example General Hospital
+    city: London, ON
+    start: 2023-07
+    end: present
+    bullets:
+      - Provide care for up to 6 patients per shift on a 32-bed medical-surgical unit
+      - Administer medications and IV therapy and document care in Epic
+      - Completed wound care assessments and updated care plans with the interprofessional team
+  - title: Personal Support Worker
+    company: Example Long-Term Care
+    city: London, ON
+    type: part-time
+    start: 2021-05
+    end: 2023-06
+    bullets:
+      - Assisted 12 residents per shift with activities of daily living
+education:
+  - credential: Diploma
+    program: Practical Nursing
+    school: Example College
+    city: London, ON
+    start: 2021-09
+    end: 2023-04

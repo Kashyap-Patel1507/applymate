@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf }}">
+<title>{% block title %}ApplyMate{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+{% set me = p if (p is defined and p) else (profiles[0] if (user and profiles) else None) %}
+<body class="{{ 'has-side' if me else 'has-top' }} {% block bodyclass %}{% endblock %}">
+{% if me %}
+<aside class="sidebar">
+  <a class="brand" href="/"><span class="mark" aria-hidden="true">A</span><span class="bname">ApplyMate</span></a>
+  <nav class="sidenav">
+    <a href="/p/{{ me.id }}/jobs" class="{{ 'on' if active == 'jobs' }}" title="Jobs">
+      <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg><span class="lbl">Jobs</span></a>
+    <a href="/p/{{ me.id }}/search" class="{{ 'on' if active == 'search' }}" title="Find jobs">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lbl">Find jobs</span></a>
+    <a href="/p/{{ me.id }}/tracker" class="{{ 'on' if active == 'tracker' }}" title="Tracker">
+      <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="lbl">Tracker</span></a>
+    <a href="/p/{{ me.id }}/profile" class="{{ 'on' if active == 'profile' }}" title="Profile">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="lbl">Profile &amp; resume</span></a>
+  </nav>
+  <div class="sidefoot">
+    {% if profiles | length > 1 %}
+    <form class="switcher" method="get" action="/">
+      <label for="psw" class="sr">Profile</label>
+      <select id="psw" data-switch-profile>
+        {% for x in profiles %}<option value="{{ x.id }}" {{ 'selected' if x.id == me.id }}>{{ x.name }}</option>{% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    <div class="who"><span class="avatar">{{ (me.name or user)[:1] | upper }}</span>
+      <div class="whotext"><div class="name">{{ me.name }}</div><div class="muted sm">@{{ user }}</div></div></div>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link sm">Log out</button></form>
+  </div>
+</aside>
+{% else %}
+<header class="topbar">
+  <a class="brand" href="/"><span class="mark" aria-hidden="true">A</span><span class="bname">ApplyMate</span></a>
+  <nav class="topnav"><a href="/jobs" class="{{ 'on' if active == 'browse' }}">Browse jobs</a></nav>
+  <div class="right">
+    <a href="/login" class="navlink">Log in</a>
+    <a href="/signup" class="btn primary sm">Sign up free</a>
+  </div>
+</header>
+{% endif %}
+<div class="content"><main>{% block body %}{% endblock %}</main></div>
+
+{% set drawer_open = (j is defined and j and open_drawer) %}
+<div class="drawer {{ 'open' if drawer_open }}" id="drawer" {% if not drawer_open %}hidden{% endif %}>
+  <div class="drawer-bg" data-close></div>
+  <aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="Job details">
+    <button class="drawer-x" data-close aria-label="Close">×</button>
+    <div class="pane" id="pane">{% block drawer %}{% endblock %}</div>
+  </aside>
+</div>
+</body>
+</html>

@@ -1,0 +1,121 @@
+{% from "_macros.html" import doc_buttons, status_select, job_meta, location, logo, bar, tier, tier_label, ring %}
+{% set m = j.matched_json | fromjson %}{% set miss = j.missing_json | fromjson %}{% set flags = j.flag_reasons_json | fromjson %}
+{% set posted = j.posted_at or (j.first_seen or '')[:10] %}
+<div class="pane-in" data-jobctx data-profile="{{ p.id }}" data-job="{{ j.id }}">
+  <header class="ph">
+    {{ logo(j.company, 'lg') }}
+    <div class="ph-text">
+      <h1>{{ j.title }}</h1>
+      <p class="ph-sub"><a href="/p/{{ p.id }}/company/{{ j.company_key }}">{{ j.company }}</a> · {{ location(j) or 'Canada' }} · {{ j | money or 'Pay not listed' }}</p>
+      <p class="ph-sub muted">Posted {{ posted | ago }}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
+      <p>{{ job_meta(j) }}</p>
+    </div>
+  </header>
+
+  <div class="actionbar">
+    <button class="btn primary" data-apply-open aria-expanded="false">Apply ↗</button>
+    <button class="btn iconbtn {{ 'on' if j.liked }}" data-mark="liked" data-on="{{ 1 if j.liked else 0 }}" aria-pressed="{{ 'true' if j.liked else 'false' }}" title="Like">
+      <span class="ico">♥</span><span class="lbl">{{ 'Liked' if j.liked else 'Like' }}</span></button>
+    <button class="btn iconbtn {{ 'on' if j.hidden }}" data-mark="hidden" data-on="{{ 1 if j.hidden else 0 }}" aria-pressed="{{ 'true' if j.hidden else 'false' }}" title="Hide from your lists">
+      <span class="ico">⊘</span><span class="lbl">{{ 'Hidden' if j.hidden else 'Hide' }}</span></button>
+    <span class="grow"></span>
+    {{ status_select(p, j) }}
+    <a class="btn ghost sm" href="/p/{{ p.id }}/job/{{ j.id }}" title="Open as a full page">⤢</a>
+  </div>
+  <section class="applychoose" data-applychoose hidden>
+    <div class="ac-head"><h3>How do you want to apply?</h3>
+      <span class="muted sm">We'll open {{ j.company }}'s own application page. You fill in and submit there.</span></div>
+    <div class="ac-opts">
+      <button class="ac-opt {{ 'on' if sub and sub.mode == 'original' }}" data-apply-mode="original">
+        <span class="ac-ico" aria-hidden="true">📄</span>
+        <b>Apply with my resume</b>
+        <span class="sm muted">{% if has_resume %}Your uploaded resume, exactly as it is.{% else %}Upload your resume on <u>Profile</u> first.{% endif %}</span>
+      </button>
+      <button class="ac-opt {{ 'on' if sub and sub.mode == 'tailored' }}" data-apply-mode="tailored">
+        <span class="ac-ico" aria-hidden="true">✦</span>
+        <b>Apply with a resume built for this job</b>
+        <span class="sm muted">{% if doc %}Uses the resume &amp; cover letter already built for this job.{% else %}Builds a tailored resume &amp; cover letter from your real experience first.{% endif %}</span>
+      </button>
+    </div>
+    <div class="ac-status sm" aria-live="polite">{% if sub %}Last time you chose <b>{{ 'your own resume' if sub.mode == 'original' else 'the resume built for this job' }}</b> ({{ (sub.chosen_at or '')[:10] }}).{% endif %}</div>
+    <div class="ac-files" hidden></div>
+  </section>
+  <div class="applyask" hidden>
+    <span>Did you apply to <b>{{ j.title }}</b> at {{ j.company }}?</span>
+    <button class="btn sm dark" data-applied="yes">Yes, I applied</button>
+    <button class="btn sm ghost" data-applied="no">Not yet</button>
+  </div>
+
+  <section class="block match">
+    <div class="score-hero {{ tier(j.score) }}">
+      {{ ring(j.score, 'lg') }}
+      <div class="tierlbl">{{ tier_label(j.score) }}</div>
+    </div>
+    <div class="bars">
+      {% for b in breakdown %}
+      <div class="brow"><span class="bl">{{ b.label }}</span>{{ bar(b.pct, b.tier) }}<span class="bv">{{ b.pct }}%</span></div>
+      {% else %}<p class="muted sm">No score breakdown for this job yet. Run <code>applymate fetch</code> to rescore.</p>{% endfor %}
+    </div>
+  </section>
+  <section class="fitgrid">
+    <div class="fit good">
+      <h3>Why you fit</h3>
+      {% set strong = breakdown | selectattr('tier', 'equalto', 'hi') | map(attribute='label') | list %}
+      {% if strong %}<p class="sm">Strong on {{ strong | join(', ') | lower }}.</p>{% endif %}
+      <div class="kw">{% for k in m %}<span class="chip have">✓ {{ k }}</span>{% else %}<span class="muted sm">No listed skills matched yet.</span>{% endfor %}</div>
+    </div>
+    <div class="fit gap">
+      <h3>Gaps to address</h3>
+      {% if j.drop_reason %}<p class="sm miss">Not in your matches: {{ j.drop_reason }}</p>{% endif %}
+      {% set weak = breakdown | selectattr('tier', 'equalto', 'lo') | map(attribute='label') | list %}
+      {% if weak %}<p class="sm">Weaker on {{ weak | join(', ') | lower }}.</p>{% endif %}
+      <div class="kw">{% for k in miss %}<span class="chip lack">✗ {{ k }}</span>{% else %}<span class="muted sm">No missing keywords.</span>{% endfor %}</div>
+      {% for f in flags %}<p class="flag">⚑ {{ f.reason }}{% if f.sentence %}: “{{ f.sentence }}”{% endif %}</p>{% endfor %}
+    </div>
+  </section>
+
+  <section class="block copilot" data-copilot>
+    <div class="cp-head"><span class="spark" aria-hidden="true">✦</span><h2>Ask the copilot</h2><span class="muted sm">Answers use only this posting and your resume.</span></div>
+    <div class="cp-log" aria-live="polite"></div>
+    <div class="cp-chips">
+      <button type="button" class="chipbtn" data-q="Am I a good fit for this job? Be honest about the gaps.">Am I a fit?</button>
+      <button type="button" class="chipbtn" data-q="Which 3 things from my resume should I highlight for this job?">What to highlight</button>
+      <button type="button" class="chipbtn" data-q="Write a short LinkedIn message asking an employee at this company for a referral to this job.">Referral message</button>
+      <button type="button" class="chipbtn" data-q="What interview questions should I expect for this role, and how should I answer them with my experience?">Interview prep</button>
+    </div>
+    <form class="cp-form" data-ask>
+      <textarea name="question" rows="2" placeholder="Ask anything about this job…" aria-label="Question for the copilot"></textarea>
+      <button class="btn dark">Ask</button>
+    </form>
+  </section>
+
+  <section class="block">
+    <h2>Resume &amp; cover letter</h2>
+    {% if doc %}
+    <div class="metrics">
+      <div class="metric"><b>{{ '%.0f' | format(doc.coverage or 0) }}%</b><span>ATS coverage</span></div>
+      <div class="metric"><b>{{ '%.0f' | format(doc.before_coverage or 0) }}%</b><span>master resume</span></div>
+      <div class="metric"><b class="{{ 'ok' if doc.parse_ok else 'miss' }}">{{ 'PASS' if doc.parse_ok else 'FAIL' }}</b><span>parse test</span></div>
+    </div>
+    {% endif %}
+    {{ doc_buttons(p, j, doc) }}
+    <form class="regen" data-regen data-job="{{ j.id }}" data-profile="{{ p.id }}">
+      <label>Extra instructions for this version <textarea name="instructions" rows="2" placeholder="e.g. emphasise customer service; lead with the WFCU co-op"></textarea></label>
+      <button class="btn sm">{{ 'Regenerate' if doc else 'Generate' }} with these instructions</button>
+    </form>
+    {% if doc %}<p class="muted sm">{{ doc.method }} · {{ (doc.generated_at or '')[:16] | replace('T', ' ') }}</p>
+    <div class="previews">
+      <iframe src="/p/{{ p.id }}/doc/{{ j.id }}/resume?inline=1" title="Resume preview"></iframe>
+      <iframe src="/p/{{ p.id }}/doc/{{ j.id }}/cover?inline=1" title="Cover letter preview"></iframe>
+    </div>{% endif %}
+  </section>
+
+  <article class="block jd">
+    <h2>About the job</h2>
+    {{ jd_html | safe }}
+    <h3>Sources</h3>
+    <ul class="plain sm">{% for s in sources %}<li>{{ s.source }} · <a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.url[:70] }}</a> · last seen {{ (s.last_seen or '')[:10] }}{% if not s.active %} (gone){% endif %}</li>{% endfor %}</ul>
+  </article>
+  {% if notes_html %}<section class="block notes" id="notes"><h2>Match notes</h2>{{ notes_html | safe }}</section>{% endif %}
+  {% if events %}<section class="block"><h2>History</h2><ul class="plain sm">{% for e in events %}<li>{{ e.at[:10] }} · {{ e.status | nice }}{% if e.note %} · {{ e.note }}{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+</div>

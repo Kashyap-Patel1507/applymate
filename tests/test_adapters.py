@@ -1,0 +1,285 @@
+"""Each adapter parses saved sample responses (real captures where noted, else the documented shape)."""
+from applymate.adapters import FetchContext, get_adapter
+from applymate.classify import classify
+from applymate.discovery import detect_boards
+
+from conftest import FakeHttp, load_fixture
+
+CO = {"name": "TestCo", "key": "testco"}
+
+
+def ctx(settings, routes, keywords=None):
+    return FetchContext(http=FakeHttp(routes), settings=settings, keywords=keywords or [])
+
+
+def test_greenhouse_real_sample(settings, fields):  # captured from boards-api.greenhouse.io (Lyft)
+    a = get_adapter("greenhouse")
+    jobs = list(a.fetch(ctx(settings, {"boards-api.greenhouse.io": load_fixture("greenhouse_lyft.json")}),
+                        {"name": "Lyft", "key": "lyft"}, {"ats": "greenhouse", "token": "lyft"}))
+    assert len(jobs) == 3
+    j = jobs[0]
+    assert j.title and j.url.startswith("http") and j.description_html and "<" in j.description_html
+    assert j.board_key == "greenhouse:lyft:lyft"
+    c = classify(j, fields)
+    assert c.canada and c.primary.city == "Toronto"
+    us = classify(jobs[2], fields)
+    assert not us.canada
+
+
+def test_lever_real_sample(settings, fields):  # captured from api.lever.co (Wattpad)
+    a = get_adapter("lever")
+    jobs = list(a.fetch(ctx(settings, {"api.lever.co": load_fixture("lever_wattpad.json")}),
+                        CO, {"ats": "lever", "token": "wattpad"}))
+    assert len(jobs) == 3
+    assert jobs[0].locations[0] == "Toronto, Ontario" and jobs[0].country == "CA"
+    assert classify(jobs[0], fields).canada
+    assert not classify(jobs[1], fields).canada
+
+
+def test_ashby_real_sample(settings, fields):  # captured from api.ashbyhq.com (Wealthsimple)
+    a = get_adapter("ashby")
+    jobs = list(a.fetch(ctx(settings, {"api.ashbyhq.com": load_fixture("ashby_wealthsimple.json")}),
+                        CO, {"ats": "ashby", "token": "wealthsimple"}))
+    assert len(jobs) == 3
+    c = classify(jobs[0], fields)
+    assert c.canada and c.work_mode == "remote" and c.job_type == "full-time"
+    assert jobs[0].pay and jobs[0].pay["period"] == "year"
+    bil = classify(jobs[2], fields)
+    assert any(f["flag"] == "french_required" for f in bil.flags)
+
+
+def test_workday_real_sample_with_canada_facet(settings, fields):  # captured from Ciena's Workday
+    first = load_fixture("workday_ciena_list.json")
+    canada = load_fixture("workday_ciena_list_canada.json")
+    detail = load_fixture("workday_ciena_detail.json")
+
+    def jobs_route(url, body):
+        return canada if body and body.get("appliedFacets") else first
+    c = ctx(settings, {"/jobs": jobs_route, "/job/": detail})
+    a = get_adapter("workday")
+    board = {"ats": "workday", "tenant": "ciena", "wd": 5, "site": "Careers"}
+    jobs = list(a.fetch(c, CO, board))
+    assert jobs and all(j.country == "CA" for j in jobs)
+    posted = [b for u, b in c.http.calls if b]
+    assert posted[-1]["appliedFacets"] == {"Location_Country": ["a30a87ed25634629aa6c3958aa2b91ea"]}
+    full = a.fetch_detail(c, jobs[0])
+    assert full.description_html and full.url.startswith("https://ciena.wd5.myworkdayjobs.com/")
+    cl = classify(full, fields)
+    assert cl.canada and cl.title == detail["jobPostingInfo"]["title"]
+
+
+def test_workday_keyword_mode_for_huge_boards(settings):
+    settings.raw["fetch"]["workday"]["max_full_board"] = 5
+    page = {"total": 999, "facets": [], "jobPostings": [
+        {"title": "Data Analyst", "externalPath": "/job/Toronto-ON/Data-Analyst_R1", "locationsText": "Toronto, ON"}]}
+    c = ctx(settings, {"/jobs": page}, keywords=["Data Analyst", "Nurse"])
+    jobs = list(get_adapter("workday").fetch(c, CO, {"ats": "workday", "tenant": "t", "wd": 3, "site": "S"}))
+    searches = [b["searchText"] for _, b in c.http.calls if b]
+    assert "Data Analyst" in searches and "Nurse" in searches
+    assert len(jobs) == 1  # de-duplicated across keyword searches
+
+
+def test_smartrecruiters_shape(settings):  # documented public API shape
+    listing = {"totalFound": 1, "content": [{"id": "744", "name": "Store Associate", "refNumber": "R9",
+               "releasedDate": "2026-11-20T10:00:00.000Z", "location": {"city": "Windsor", "region": "ON",
+               "country": "ca", "remote": False}, "typeOfEmployment": {"label": "Part-time"},
+               "experienceLevel": {"label": "Entry Level"}, "ref": "https://api.smartrecruiters.com/v1/companies/x/postings/744"}]}
+    detail = {"applyUrl": "https://jobs.smartrecruiters.com/x/744/apply", "jobAd": {"sections": {
+        "jobDescription": {"title": "Job", "text": "<p>Serve customers.</p>"}}}}
+    c = ctx(settings, {"/postings/744": detail, "/postings": listing})
+    a = get_adapter("smartrecruiters")
+    jobs = list(a.fetch(c, CO, {"ats": "smartrecruiters", "token": "x"}))
+    j = a.fetch_detail(c, jobs[0])
+    assert j.employment_type == "Part-time" and "Serve customers" in j.description_html
+    assert j.url.endswith("/apply")
+
+
+def test_html_jsonld_adapter(settings, fields):
+    listing = '<a href="/careers/job/101">RN</a><a href="/careers/job/102">RPN</a><a href="/about">x</a>'
+    jp = ('<script type="application/ld+json">{"@type":"JobPosting","title":"Registered Nurse - ICU",'
+          '"description":"<p>Current CNO registration as a Registered Nurse is required. BLS required.</p>",'
+          '"datePosted":"2026-11-28","validThrough":"2026-12-20","employmentType":"PART_TIME",'
+          '"jobLocation":{"address":{"addressLocality":"Windsor","addressRegion":"ON","addressCountry":"CA"}},'
+          '"baseSalary":{"currency":"CAD","value":{"minValue":42.5,"maxValue":58.1,"unitText":"HOUR"}}}</script>')
+    c = ctx(settings, {"/careers/job/": jp, "/careers": listing})
+    a = get_adapter("html_jsonld")
+    board = {"ats": "html_jsonld", "list_url": "https://hospital.example.ca/careers", "link_pattern": r"/careers/job/\d+"}
+    stubs = list(a.fetch(c, CO, board))
+    assert len(stubs) == 2 and all(s.needs_detail for s in stubs)
+    full = a.fetch_detail(c, stubs[0])
+    cl = classify(full, fields)
+    assert cl.field == "healthcare-nursing" and cl.job_type == "part-time"
+    assert cl.deadline == "2026-12-20" and cl.pay["period"] == "hour"
+    assert {x["name"] for x in cl.credentials} >= {"RN", "BLS"}
+
+
+def test_workable_and_bamboohr_shapes(settings):
+    wk = {"jobs": [{"title": "Warehouse Associate", "shortcode": "AB12", "employment_type": "Full-time",
+                    "telecommuting": False, "url": "https://apply.workable.com/x/j/AB12/",
+                    "locations": [{"country": "Canada", "countryCode": "CA", "city": "Mississauga", "region": "Ontario"}],
+                    "description": "<p>Forklift certification required.</p>", "published_on": "2026-11-30"}]}
+    jobs = list(get_adapter("workable").fetch(ctx(settings, {"apply.workable.com": wk}), CO,
+                                              {"ats": "workable", "token": "x"}))
+    assert jobs[0].locations == ["Mississauga, Ontario, Canada"]
+    bb = {"result": [{"id": "7", "jobOpeningName": "Bookkeeper", "employmentStatusLabel": "Part-Time",
+                      "location": {"city": "London", "state": "Ontario"}, "isRemote": None}]}
+    jobs = list(get_adapter("bamboohr").fetch(ctx(settings, {"bamboohr.com": bb}), CO, {"ats": "bamboohr", "token": "x"}))
+    assert jobs[0].title == "Bookkeeper" and jobs[0].needs_detail
+
+
+def test_oracle_shape(settings):
+    data = {"items": [{"TotalJobsCount": 1, "requisitionList": [{"Id": "55", "Title": "Lineworker Apprentice",
+            "PostedDate": "2026-11-25", "PrimaryLocation": "Toronto, ON, Canada", "PrimaryLocationCountry": "CA",
+            "ShortDescriptionStr": "Apprenticeship", "secondaryLocations": []}]}]}
+    jobs = list(get_adapter("oracle").fetch(ctx(settings, {"recruitingCEJobRequisitions": data}), CO,
+                                            {"ats": "oracle", "host": "x.fa.ca2.oraclecloud.com", "site": "CX_1"}))
+    assert jobs[0].url.endswith("/sites/CX_1/job/55") and jobs[0].country == "CA"
+
+
+def test_aggregators_off_by_default_and_terms_gate(settings):
+    from applymate.adapters.base import AdapterError
+    for name in ("jobbank", "indeed", "linkedin"):
+        try:
+            list(get_adapter(name).fetch(ctx(settings, {}), {"name": name, "key": name}, {"ats": name}))
+            assert False
+        except AdapterError as e:
+            assert "skipped" in str(e) or "disabled" in str(e)
+
+
+def test_discovery_detects_boards():
+    html = """
+      <a href="https://rbc.wd3.myworkdayjobs.com/en-US/RBCGLOBAL1">Jobs</a>
+      <a href="https://rbc.wd3.myworkdayjobs.com/Campus">Students</a>
+      <script src="https://boards.greenhouse.io/embed/job_board/js?for=acme"></script>
+      <a href="https://jobs.lever.co/acme-co/123">x</a>
+      <a href="https://careers-acme.icims.com/jobs/search">icims</a>
+      <a href="https://jobs.ashbyhq.com/acme">ashby</a>
+      <a href="https://abcd.fa.ca2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions">o</a>
+      <a href="https://recruiting.ultipro.com/ACM1001ACME/JobBoard/2d8d6a1e-1111-2222-3333-444455556666/">u</a>
+    """
+    boards = detect_boards(html, "https://acme.ca/careers")
+    kinds = {(b["ats"], b.get("site") or b.get("token") or b.get("host")) for b in boards}
+    assert ("workday", "RBCGLOBAL1") in kinds and ("workday", "Campus") in kinds
+    assert ("greenhouse", "acme") in kinds and ("lever", "acme-co") in kinds and ("ashby", "acme") in kinds
+    assert ("icims", "careers-acme.icims.com") in kinds
+    assert any(b["ats"] == "oracle" and b["site"] == "CX_1" for b in boards)
+    assert any(b["ats"] == "ultipro" for b in boards)
+    campus = next(b for b in boards if b.get("site") == "Campus")
+    assert campus["kind"] == "early-talent"
+
+
+def test_adzuna_documented_shape_budget_and_keys(settings, monkeypatch):
+    from applymate.adapters.base import AdapterError
+    a = get_adapter("adzuna")
+    board = {"ats": "adzuna"}
+    co = {"name": "Adzuna", "key": "adzuna"}
+    try:                                                      # off by default
+        list(a.fetch(ctx(settings, {}), co, board)); assert False
+    except AdapterError as e:
+        assert "disabled" in str(e)
+    settings.raw["aggregators"]["adzuna"] = {"enabled": True, "max_calls": 3, "pages_per_keyword": 2,
+                                             "results_per_page": 2}
+    monkeypatch.delenv("ADZUNA_APP_ID", raising=False)
+    try:                                                      # no keys -> clear message
+        list(a.fetch(ctx(settings, {}), co, board)); assert False
+    except AdapterError as e:
+        assert "ADZUNA_APP_ID" in str(e)
+    monkeypatch.setenv("ADZUNA_APP_ID", "id1"); monkeypatch.setenv("ADZUNA_APP_KEY", "k1")
+    page = {"results": [
+        {"id": 111, "title": "<strong>Data</strong> Analyst", "description": "Use <b>SQL</b> daily.",
+         "redirect_url": "https://www.adzuna.ca/land/ad/111", "created": "2026-12-05T10:00:00Z",
+         "company": {"display_name": "Maple Co"}, "location": {"display_name": "Toronto, Ontario",
+         "area": ["Canada", "Ontario", "Toronto"]}, "salary_min": 60000, "salary_max": 70000,
+         "contract_time": "full_time", "category": {"label": "IT Jobs"}},
+        {"id": 112, "title": "Barista", "description": "Coffee.", "redirect_url": "https://www.adzuna.ca/land/ad/112",
+         "company": {"display_name": "Bean"}, "location": {"area": ["Canada", "Quebec"]}, "contract_time": "part_time"}]}
+    c = ctx(settings, {"api.adzuna.com": page}, keywords=["data analyst", "barista"])
+    jobs = list(a.fetch(c, co, board))
+    assert len(c.http.calls) == 3                             # stopped at max_calls
+    j = jobs[0]
+    assert (j.title, j.company, j.locations, j.employment_type) == ("Data Analyst", "Maple Co", ["Toronto, Ontario"], "full-time")
+    assert j.pay["period"] == "year" and j.posted_at == "2026-12-05" and not j.is_employer_ats
+    assert jobs[1].locations == ["Quebec"] and jobs[1].employment_type == "part-time"
+    assert all("k1" not in u for u, _ in c.http.calls)        # keys go in params, never the URL
+
+
+def test_redact_hides_api_keys():
+    from applymate.http import redact
+    assert redact("GET /x?app_id=abc&app_key=SECRET&what=a") == "GET /x?app_id=***&app_key=***&what=a"
+
+
+def test_sitemap_jsonld_reads_every_posting_from_the_employer_sitemap(settings):
+    idx = ('<sitemapindex><sitemap><loc>https://jobs.x.com/ca/en/sitemap1.xml</loc></sitemap></sitemapindex>')
+    sm = ('<urlset><url><loc>https://jobs.x.com/ca/en/job/R1EXT/Data-Analyst</loc></url>'
+          '<url><loc>https://jobs.x.com/ca/en/job/R2EXT/Teller</loc></url>'
+          '<url><loc>https://jobs.x.com/ca/en/about-us</loc></url></urlset>')
+    page = ('<script type="application/ld+json">{"@type":"JobPosting","title":"Data Analyst",'
+            '"datePosted":"2026-12-01","description":"<p>SQL</p>","jobLocation":{"@type":"Place","address":'
+            '{"addressLocality":"Toronto","addressRegion":"ON","addressCountry":"CA"}}}</script>')
+    c = ctx(settings, {"sitemap_index.xml": idx, "sitemap1.xml": sm, "/job/R1EXT": page})
+    a = get_adapter("sitemap_jsonld")
+    board = {"ats": "sitemap_jsonld", "sitemap_url": "https://jobs.x.com/ca/en/sitemap_index.xml", "link_pattern": "/job/"}
+    jobs = list(a.fetch(c, CO, board))
+    assert [j.external_id for j in jobs] == ["R1EXT", "R2EXT"] and all(j.needs_detail for j in jobs)
+    j = a.fetch_detail(c, jobs[0])
+    assert (j.title, j.external_id, j.posted_at) == ("Data Analyst", "R1EXT", "2026-12-01")
+    assert j.url == "https://jobs.x.com/ca/en/job/R1EXT/Data-Analyst" and "Toronto" in j.locations[0]
+    settings.raw.setdefault("fetch", {}).setdefault("html", {})["max_new_details"] = 1   # budget for new pages
+    assert len(list(a.fetch(c, CO, board))) == 1
+
+
+def test_amazon_jobs_shape(settings):  # documented public search.json shape (amazon.jobs)
+    page = {"hits": 1, "jobs": [{"id_icims": "3001", "title": "Area Manager II", "city": "Bolton", "state": "ON",
+            "country_code": "CAN", "posted_date": "December  7, 2026", "job_path": "/en/jobs/3001/area-manager-ii",
+            "description": "<p>Lead a team.</p>", "basic_qualifications": "- Bachelor's degree",
+            "job_schedule_type": "full-time", "is_intern": False, "job_category": "Operations"}]}
+    c = ctx(settings, {"amazon.jobs": page})
+    j = list(get_adapter("amazon").fetch(c, {"name": "Amazon", "key": "amazon"}, {"ats": "amazon", "country": "CAN"}))[0]
+    assert (j.title, j.locations, j.posted_at, j.external_id) == ("Area Manager II", ["Bolton, ON"], "2026-12-07", "3001")
+    assert j.url == "https://www.amazon.jobs/en/jobs/3001/area-manager-ii" and "Bachelor" in j.description_html
+
+
+def test_taleo_legacy_list_reads_all_pages(settings):  # shape captured from hhsc.taleo.net (older Taleo)
+    from urllib.parse import quote
+
+    def rec(rid, title, num, loc, posted, closing):
+        return [rid, title, rid, title] + [rid] * 5 + ["Part-time", num, loc, "false", "", "", "", "", "Juravinski Hospital",
+                                                       "CUPE 7800", "SURG", posted, closing, "Apply"]
+
+    def history(recs, total):
+        parts = ["ftlx0", "jobsearch_processSearchInitialHistory", "listRequisition", "rlPager", "false"]
+        for r in recs:
+            parts += r
+        parts += [f"Search Results ({total} jobs found)"]
+        return "!|!".join(quote(p, safe=" ,()-") for p in parts)
+
+    p1 = [rec("770940", "Clerk 1", "128184", "Ontario-Hamilton", "Dec 4, 2026", "Dec 10, 2026")]
+    p2 = [rec("769711", "Portfolio Manager", "127856", "Ontario-Hamilton", "Dec 3, 2026", "Dec 17, 2026")]
+    search = f'<html><input type="hidden" id="initialHistory" name="initialHistory" value="{history(p1, 2)}" /></html>'
+    detail = ('<input type="hidden" id="initialHistory" value="a!|!' + quote("!*!<p>Unit summary\\: surgery</p>") +
+              '!|!' + quote("!*!<p>Qualifications\\: RPN in good standing with CNO, two years experience.</p>") + '" />')
+
+    class Http(FakeHttp):
+        def post(self, url, **kw):
+            from conftest import FakeResponse
+            page = kw["data"]["rlPager.currentPage"]
+            return FakeResponse(url, history(p1 if page == "1" else p2, 2))
+
+    c = FetchContext(http=Http({"jobsearch.ftl": search, "jobdetail.ftl": detail}), settings=settings)
+    a = get_adapter("taleo")
+    jobs = list(a.fetch(c, {"name": "HHS", "key": "hhs"}, {"ats": "taleo", "host": "hhsc.taleo.net", "section": "1"}))
+    assert [(j.external_id, j.title) for j in jobs] == [("128184", "Clerk 1"), ("127856", "Portfolio Manager")]
+    j = jobs[0]
+    assert j.locations == ["Hamilton, Ontario"] and (j.posted_at, j.deadline) == ("2026-12-04", "2026-12-10")
+    assert j.url == "https://hhsc.taleo.net/careersection/1/jobdetail.ftl?job=128184&lang=en"
+    d = a.fetch_detail(c, j)
+    assert "Unit summary: surgery" in d.description_html and "\\:" not in d.description_html
+
+
+def test_taleo_retired_section_is_reported(settings):
+    from applymate.adapters.base import AdapterError
+    c = ctx(settings, {"jobsearch.ftl": "<html><title>Career Section Unavailable</title>Career Section Unavailable</html>"})
+    try:
+        list(get_adapter("taleo").fetch(c, CO, {"ats": "taleo", "host": "x.taleo.net", "section": "a"})); assert False
+    except AdapterError as e:
+        assert "retired" in str(e)

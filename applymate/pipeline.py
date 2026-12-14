@@ -1,0 +1,352 @@
+"""Fetch pipeline: adapters -> details (new/changed only) -> classify -> store (dedup) ->
+lifecycle (closed jobs) -> health report -> per-profile scoring."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+
+from .adapters import AGGREGATORS, AdapterError, FetchContext, get_adapter
+from .classify import classify
+from .config import Settings, load_companies, load_fields, save_companies
+from .db import DB
+from .http import Blocked, FetchError, HttpClient, RobotsDisallowed
+from .keywords import extract_keywords
+from .logging_setup import get_logger
+from .matching import ProfileMatcher
+from .profiles import Profile, list_profiles
+from .store import (close_missing, company_key, have_detail, listing_sig, mark_skipped, read_jd, touch_source,
+                    upsert_job, was_skipped)
+from .util import norm, now_iso
+
+log = get_logger("pipeline")
+
+
+@dataclass
+class BoardStats:
+    source: str
+    company: str
+    board: str
+    fetched: int = 0
+    new: int = 0
+    updated: int = 0
+    closed: int = 0
+    kept: int = 0
+    errors: int = 0
+    status: str = "ok"
+    error_msg: str = ""
+    new_ids: list[int] = field(default_factory=list)
+    updated_ids: list[int] = field(default_factory=list)
+
+
+@dataclass
+class RunResult:
+    run_id: int
+    boards: list[BoardStats]
+    new_job_ids: list[int]
+    updated_job_ids: list[int]
+    started_at: str
+    finished_at: str = ""
+    link_check: dict | None = None
+
+    def totals(self) -> dict:
+        return {k: sum(getattr(b, k) for b in self.boards)
+                for k in ("fetched", "new", "updated", "closed", "kept", "errors")}
+
+
+def profile_keywords(profiles: list[Profile], extra: list[str] | None = None) -> list[str]:
+    kws: list[str] = list(extra or [])
+    for p in profiles:
+        kws.extend(p.data.get("target_titles") or [])
+    seen, out = set(), []
+    for k in kws:
+        n = norm(k)
+        if n and n not in seen:
+            seen.add(n)
+            out.append(k)
+    return out
+
+
+def select_boards(settings: Settings, companies: list[dict], company: str | None = None,
+                  source: str | None = None, include_aggregators: bool = True):
+    for c in companies:
+        if company and norm(company) not in (norm(c["name"]), norm(c.get("key", ""))) \
+                and norm(company) not in norm(c["name"]):
+            continue
+        c.setdefault("key", company_key(c["name"]))
+        for b in c.get("boards") or []:
+            ats = b.get("ats")
+            if not ats or (source and ats != source) or not settings.source_enabled(ats):
+                continue
+            if b.get("disabled"):
+                continue
+            yield c, b
+    if include_aggregators and not company:
+        for name in AGGREGATORS:
+            if source and source != name:
+                continue
+            if settings.get("aggregators", name, "enabled", default=False):
+                yield {"name": name.title(), "key": name}, {"ats": name}
+
+
+def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
+              company: str | None = None, source: str | None = None,
+              profile_ids: list[str] | None = None, dry_run: bool = False,
+              keywords: list[str] | None = None, max_jobs: int | None = None,
+              workers: int | None = None) -> RunResult:
+    http = http or HttpClient.from_settings(settings)
+    fields = load_fields(settings)
+    companies = load_companies(settings)
+    profiles = [p for p in list_profiles(settings) if not profile_ids or p.id in profile_ids]
+    kw = profile_keywords(profiles, keywords)
+    allow_outside = any(p.data.get("allow_outside_canada") for p in profiles)
+    started = now_iso()
+    run_id = db.x("INSERT INTO runs (started_at, dry_run, args_json) VALUES (?,?,?)",
+                  (started, int(dry_run), json.dumps({"company": company, "source": source,
+                                                      "profiles": profile_ids, "keywords": keywords}))).lastrowid
+    boards = list(select_boards(settings, companies, company, source))
+    log.info("run start", extra={"data": {"run_id": run_id, "boards": len(boards), "dry_run": dry_run}})
+    results: list[BoardStats] = []
+    verified_now: list[tuple[str, dict]] = []
+    vocab_extra = [s for p in profiles for s in (p.data.get("skills") or [])]
+
+    def do_board(c: dict, b: dict) -> BoardStats:
+        adapter = get_adapter(b["ats"])
+        st = BoardStats(source=b["ats"], company=c["name"], board=adapter.board_id(b))
+        bkey = adapter.board_key(c, b)
+        ctx = FetchContext(http=http, settings=settings, keywords=kw, dry_run=dry_run, max_jobs=max_jobs,
+                           have_detail=lambda bk, e: have_detail(db, bk, e) or was_skipped(db, bk, e))
+        seen: set[str] = set()
+        partial = False
+        try:
+            for raw in adapter.fetch(ctx, c, b):
+                st.fetched += 1
+                seen.add(raw.external_id)
+                if max_jobs and st.fetched > max_jobs:
+                    partial = True
+                    break
+                raw.extra["listing_sig"] = listing_sig(raw)
+                opened_page = raw.needs_detail          # fetch_detail() clears the flag
+                if raw.needs_detail:
+                    if raw.title and have_detail(db, raw.board_key, raw.external_id, raw.extra["listing_sig"]):
+                        if not dry_run:
+                            touch_source(db, raw.board_key, raw.external_id)
+                        continue
+                    if not raw.title and have_detail(db, raw.board_key, raw.external_id):
+                        if not dry_run:
+                            touch_source(db, raw.board_key, raw.external_id)
+                        continue
+                    if was_skipped(db, raw.board_key, raw.external_id):
+                        continue
+                    try:
+                        raw = adapter.fetch_detail(ctx, raw)
+                    except (FetchError, AdapterError, ValueError, KeyError) as e:
+                        st.errors += 1
+                        st.error_msg = st.error_msg or f"detail: {e}"[:300]
+                        if not raw.title:
+                            continue
+                if not raw.title:
+                    continue
+                cl = classify(raw, fields)
+                if not cl.canada and not allow_outside:
+                    if opened_page and not dry_run:
+                        mark_skipped(db, raw.board_key, raw.external_id, "outside Canada")
+                    continue
+                st.kept += 1
+                if dry_run:
+                    continue
+                kws = extract_keywords(raw.title, cl.description_md, vocab_extra, fields)
+                job_id, status, _changes = upsert_job(db, raw, cl, settings.jd_dir, kws)
+                if status == "new":
+                    st.new += 1
+                    st.new_ids.append(job_id)
+                elif status == "updated":
+                    st.updated += 1
+                    st.updated_ids.append(job_id)
+                if not raw.is_employer_ats:
+                    note_discovery(db, raw)
+            if b["ats"] == "workday" and len(kw) and st.fetched >= int(
+                    settings.get("fetch", "workday", "max_full_board", default=2500)):
+                partial = True
+            if not dry_run and adapter.employer_ats:
+                st.closed = close_missing(db, bkey, seen, partial=partial)
+            st.status = "ok" if st.fetched else "empty"
+            if not b.get("verified") and st.fetched:
+                verified_now.append((c["name"], b))
+        except RobotsDisallowed as e:
+            st.status, st.error_msg = "robots", str(e)[:300]
+        except Blocked as e:
+            st.status, st.error_msg = "blocked", str(e)[:300]
+        except (FetchError, AdapterError) as e:
+            st.status, st.error_msg = "error", str(e)[:300]
+            st.errors += 1
+            if getattr(e, "status", None) == 404:
+                st.status = "not_found"
+        except Exception as e:  # adapter bug: keep the run alive, record it
+            st.status, st.error_msg = "error", f"{type(e).__name__}: {e}"[:300]
+            st.errors += 1
+            log.error("adapter crash", extra={"data": {"board": bkey, "tb": traceback.format_exc()[-2000:]}})
+        log.info("board done", extra={"data": {"board": bkey, **{k: getattr(st, k) for k in (
+            "fetched", "new", "updated", "closed", "kept", "errors", "status")}}})
+        return st
+
+    n_workers = workers or int(settings.get("http", "max_workers", default=6))
+    with ThreadPoolExecutor(max_workers=max(1, n_workers)) as ex:
+        futs = [ex.submit(do_board, c, b) for c, b in boards]
+        for f in as_completed(futs):
+            results.append(f.result())
+
+    finished = now_iso()
+    rr = RunResult(run_id=run_id, boards=results, started_at=started, finished_at=finished,
+                   new_job_ids=[i for b in results for i in b.new_ids],
+                   updated_job_ids=[i for b in results for i in b.updated_ids])
+    record_health(settings, db, rr, dry_run)
+    if verified_now and not dry_run:
+        mark_verified(settings, verified_now)
+    db.x("UPDATE runs SET finished_at=?, stats_json=? WHERE id=?",
+         (finished, json.dumps(rr.totals()), run_id))
+    if not dry_run and not company and not source and settings.get("link_check", "enabled", default=True):
+        from .linkcheck import check_links
+        try:
+            rr.link_check = check_links(db, http, limit=int(settings.get("link_check", "per_run", default=150)),
+                                        every_days=float(settings.get("link_check", "every_days", default=3)))
+        except Exception as e:  # never fail a fetch because of the link check
+            log.warning("link check failed", extra={"data": {"err": str(e)[:200]}})
+    if not dry_run:
+        for p in profiles:
+            score_profile(settings, db, p)
+    return rr
+
+
+def note_discovery(db: DB, raw) -> None:
+    """Aggregator found a company: remember it for auto-discovery if not in companies.yaml."""
+    if not raw.company:
+        return
+    db.x("INSERT OR IGNORE INTO discovered_companies (name, seen_via, sample_url, first_seen)"
+         " VALUES (?,?,?,?)", (raw.company, raw.source, raw.url, now_iso()))
+
+
+def record_health(settings: Settings, db: DB, rr: RunResult, dry_run: bool) -> None:
+    limit = int(settings.get("fetch", "needs_fixing_after_failures", default=3))
+    now = now_iso()
+    with db.tx() as conn:
+        for b in rr.boards:
+            conn.execute("INSERT INTO health (run_id, source, company, board, fetched, new, updated,"
+                         " closed, kept, errors, error_msg, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (rr.run_id, b.source, b.company, b.board, b.fetched, b.new, b.updated,
+                          b.closed, b.kept, b.errors, b.error_msg, b.status))
+            if dry_run:
+                continue
+            key = f"{b.source}:{b.company}:{b.board}"
+            failed = b.status in ("empty", "not_found", "error")
+            row = conn.execute("SELECT consecutive_failures FROM board_health WHERE board_key=?",
+                               (key,)).fetchone()
+            cf = (row[0] if row else 0) + 1 if failed else 0
+            conn.execute("INSERT INTO board_health (board_key, consecutive_failures, needs_fixing,"
+                         " last_status, last_count, last_run_at, last_error) VALUES (?,?,?,?,?,?,?)"
+                         " ON CONFLICT(board_key) DO UPDATE SET consecutive_failures=excluded.consecutive_failures,"
+                         " needs_fixing=excluded.needs_fixing, last_status=excluded.last_status,"
+                         " last_count=excluded.last_count, last_run_at=excluded.last_run_at,"
+                         " last_error=excluded.last_error",
+                         (key, cf, int(cf >= limit), b.status, b.fetched, now, b.error_msg))
+
+
+def mark_verified(settings: Settings, items: list[tuple[str, dict]]) -> None:
+    companies = load_companies(settings)
+    changed = False
+    for name, board in items:
+        for c in companies:
+            if c["name"] != name:
+                continue
+            for b in c.get("boards") or []:
+                if all(b.get(k) == board.get(k) for k in ("ats", "tenant", "site", "token", "host")):
+                    if not b.get("verified"):
+                        b["verified"] = True
+                        b["verified_at"] = now_iso()
+                        b["verified_note"] = "verified by successful fetch"
+                        changed = True
+            c["verified"] = any(b.get("verified") for b in c.get("boards") or [])
+    if changed:
+        save_companies(settings, companies)
+
+
+def health_report(db: DB, run_id: int | None = None) -> dict:
+    if run_id is None:
+        r = db.one("SELECT MAX(id) AS id FROM runs WHERE finished_at IS NOT NULL")
+        run_id = r["id"] if r else None
+    rows = db.q("SELECT * FROM health WHERE run_id=? ORDER BY source, company", (run_id,)) if run_id else []
+    by_source: dict[str, dict] = {}
+    for r in rows:
+        s = by_source.setdefault(r["source"], {"boards": 0, "fetched": 0, "kept": 0, "new": 0,
+                                               "errors": 0, "blocked": 0, "robots": 0})
+        s["boards"] += 1
+        for k in ("fetched", "kept", "new", "errors"):
+            s[k] += r[k] or 0
+        if r["status"] in ("blocked", "robots"):
+            s[r["status"]] += 1
+    needs = db.q("SELECT * FROM board_health WHERE needs_fixing=1 ORDER BY board_key")
+    return {"run_id": run_id, "by_source": by_source, "boards": rows, "needs_fixing": needs}
+
+
+# ----------------------------------------------------------------------------- scoring
+def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[int] | None = None,
+                  force: bool = False) -> int:
+    """(Re)compute profile_jobs rows for open jobs. Incremental unless force=True or the
+    profile files changed since the last computation."""
+    m = ProfileMatcher(profile, settings)
+    mtime = max((profile.path(f).stat().st_mtime for f in ("profile.yaml", "master_resume.yaml")
+                 if profile.path(f).exists()), default=0)
+    last = db.one("SELECT MIN(computed_at) AS t FROM profile_jobs WHERE profile_id=?", (profile.id,))
+    stale = force or not last or not last["t"] or \
+        datetime.fromisoformat(last["t"]).timestamp() < mtime
+    if only_ids:
+        jobs = db.q(f"SELECT * FROM jobs WHERE id IN ({','.join('?' * len(only_ids))})", only_ids)
+    elif stale:
+        jobs = db.q("SELECT * FROM jobs WHERE status='open'")
+    else:
+        jobs = db.q("SELECT j.* FROM jobs j LEFT JOIN profile_jobs p ON p.job_id=j.id AND p.profile_id=?"
+                    " WHERE j.status='open' AND (p.job_id IS NULL OR p.computed_at < j.updated_at"
+                    " OR p.computed_at < j.first_seen)", (profile.id,))
+    now = now_iso()
+    n = 0
+    with db.tx() as conn:
+        for j in jobs:
+            res = m.evaluate(j, read_jd(j))
+            conn.execute(
+                "INSERT INTO profile_jobs (profile_id, job_id, score, kept, flagged, flag_reasons_json,"
+                " matched_json, missing_json, breakdown_json, computed_at, first_matched_at, drop_reason)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile_id, job_id) DO UPDATE SET"
+                " score=excluded.score, kept=excluded.kept, flagged=excluded.flagged,"
+                " drop_reason=excluded.drop_reason,"
+                " flag_reasons_json=excluded.flag_reasons_json, matched_json=excluded.matched_json,"
+                " missing_json=excluded.missing_json, breakdown_json=excluded.breakdown_json,"
+                " computed_at=excluded.computed_at,"
+                " first_matched_at=COALESCE(profile_jobs.first_matched_at, excluded.first_matched_at)",
+                (profile.id, j["id"], res.score, int(res.kept), int(res.flagged),
+                 json.dumps(res.flag_reasons), json.dumps(res.matched), json.dumps(res.missing),
+                 json.dumps(res.breakdown), now, now if res.kept else None, res.drop_reason))
+            n += 1
+    return n
+
+
+def reindex_keywords(settings, db, job_ids: list[int] | None = None) -> int:
+    """Re-extract keywords for stored jobs from data/jd/<id>.md (after keyword-rule changes).
+    Profiles' scores must be recomputed afterwards (score_profile(..., force=True))."""
+    from .config import load_fields
+    from .keywords import extract_keywords
+    from .store import read_jd
+    fields = load_fields(settings)
+    rows = db.q("SELECT * FROM jobs WHERE status='open'" + (
+        f" AND id IN ({','.join('?' * len(job_ids))})" if job_ids else ""), tuple(job_ids or ()))
+    n = 0
+    for j in rows:
+        jd = read_jd(j)
+        if not jd:
+            continue
+        body = jd.split("\n---\n", 1)[-1]
+        kws = extract_keywords(j["title"], body, fields=fields)
+        db.x("UPDATE jobs SET keywords_json=? WHERE id=?", (json.dumps([k.as_dict() for k in kws]), j["id"]))
+        n += 1
+    return n

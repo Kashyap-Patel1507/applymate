@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Log in · ApplyMate{% endblock %}
+{% block body %}
+<div class="authwrap">
+  <section class="card">
+    <h1>Welcome back</h1>
+    <p class="muted">Log in to see the jobs that fit you.</p>
+    {% if error %}<p class="err banner">{{ error }}</p>{% endif %}
+    <form method="post" action="/login" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+      <label>Username <input name="username" value="{{ username or '' }}" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary">Log in</button>
+    </form>
+    <p class="sm muted">New here? <a href="/signup">Create a free account</a> · or <a href="/jobs">browse jobs</a> without one.</p>
+  </section>
+</div>
+{% endblock %}

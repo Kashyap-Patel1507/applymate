@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import job_table %}
+{% set active = 'search' %}
+{% block title %}Find Jobs · {{ p.name }}{% endblock %}
+{% block body %}
+<div class="split wide-left">
+<section class="card">
+  <h1>Find jobs</h1>
+  <p class="muted">Leave a box blank to use your profile's setting. Fill it to override for this search only.</p>
+  <form method="get" class="grid3">
+    <input type="hidden" name="run" value="1">
+    <label>Job title / keywords <input name="keywords" value="{{ params.keywords }}"></label>
+    <label>Skills (comma-separated) <input name="skills" value="{{ params.skills | join(', ') }}"></label>
+    <label>Company <input name="company" value="{{ params.company }}"></label>
+    <label>Industry <select name="field"><option value="">(profile)</option>{% for iid, ind in INDUSTRIES.items() %}<option value="{{ iid }}" {{ 'selected' if params.field == iid }}>{{ ind[0] }}</option>{% endfor %}</select></label>
+    <label>Job type <select name="job_type"><option value="">(profile)</option>{% for t in JOB_TYPES %}<option value="{{ t }}" {{ 'selected' if params.job_type == t }}>{{ t | nice }}</option>{% endfor %}</select></label>
+    <label>Seniority <select name="seniority"><option value="">(profile)</option>{% for s in SENIORITIES %}<option value="{{ s }}" {{ 'selected' if params.seniority == s }}>{{ s | nice }}</option>{% endfor %}</select></label>
+    <label>Location <input name="location" placeholder="Windsor, ON / remote" value="{{ params.location }}"></label>
+    <label>Work mode <select name="work_mode"><option value="">(profile)</option>{% for w in ['remote','hybrid','on-site'] %}<option value="{{ w }}" {{ 'selected' if params.work_mode == w }}>{{ w | nice }}</option>{% endfor %}</select></label>
+    <label>Minimum pay <input name="min_pay" type="number" step="0.01" placeholder="20 = $/hr, 60000 = $/yr" value="{{ params.min_pay or '' }}"></label>
+    <label>Licence I have <input name="licence" placeholder="e.g. RN, G licence, Red Seal" value="{{ params.licence }}"></label>
+    <label>Co-op/intern term <input name="term" placeholder="May 2027" value="{{ params.term }}"></label>
+    <label>Term length (months) <input name="term_length" type="number" value="{{ params.term_length or '' }}"></label>
+    <label>Posted within (days) <input name="posted_within_days" type="number" value="{{ params.posted_within_days or '' }}"></label>
+    <label>Deadline before <input name="deadline_before" type="date" value="{{ params.deadline_before }}"></label>
+    <label>Min score <input name="min_score" type="number" value="{{ params.min_score if params.min_score is not none else '' }}"></label>
+    <label class="chk"><input type="checkbox" name="grad_only" value="1" {{ 'checked' if params.grad_only }}> Open to graduates only</label>
+    <label class="chk"><input type="checkbox" name="live" value="1" {{ 'checked' if live }}> Search live now (fetch fresh postings first)</label>
+    <label class="chk"><input type="checkbox" name="no_profile" value="1" {{ 'checked' if no_profile }}> Search without a profile</label>
+    <div><button class="btn primary" data-loading="Searching…">Search</button></div>
+  </form>
+  {% if live_note %}<p class="ok">{{ live_note }}</p>{% endif %}
+  {% if ran %}
+  <form method="post" action="/p/{{ p.id }}/search/save" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="query" value="{{ qs }}">
+    <input name="name" placeholder="Name this search" required>
+    <label class="chk"><input type="checkbox" name="notify" value="1"> alert me about new matches</label>
+    <button class="btn sm dark">Save search</button>
+  </form>
+  {% endif %}
+</section>
+<aside class="card">
+  <h2>Saved searches</h2>
+  {% for s in saved %}
+  <div class="saved"><a href="/p/{{ p.id }}/search/{{ s.id }}">{{ s.name }}</a> {% if s.notify %}<span class="tag">alerts</span>{% endif %}
+    <form method="post" action="/p/{{ p.id }}/search/{{ s.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link sm">delete</button></form></div>
+  {% else %}<p class="muted">None yet.</p>{% endfor %}
+</aside>
+</div>
+{% if ran %}
+<h2 class="grouphead">{{ rows | length }} result{{ '' if rows | length == 1 else 's' }}{% if no_profile %} (keyword + location only, no profile){% endif %}</h2>
+{{ job_table(p, rows, {}, None, False) }}
+{% endif %}
+{% endblock %}

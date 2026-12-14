@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card narrow">
+  <h1>Choose a profile</h1>
+  {% if profiles %}
+  <ul class="plain">{% for x in profiles %}<li class="saved"><a class="inline" href="/p/{{ x.id }}/jobs"><span class="logo av-{{ x.name | length % 8 }}">{{ x.name[:1] | upper }}</span><b>{{ x.name }}</b></a> <span class="muted sm">{{ x.id }}</span></li>{% endfor %}</ul>
+  {% else %}<p>No profiles yet.</p>{% endif %}
+</section>
+{% endblock %}

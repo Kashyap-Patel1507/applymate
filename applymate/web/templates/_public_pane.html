@@ -1,0 +1,31 @@
+{% from "_macros.html" import job_meta, location, logo %}
+{% set posted = j.posted_at or (j.first_seen or '')[:10] %}
+<div class="pane-in" data-job="{{ j.id }}">
+  <header class="ph">
+    {{ logo(j.company, 'lg') }}
+    <div class="ph-text">
+      <h1>{{ j.title }}</h1>
+      <p class="ph-sub"><b>{{ j.company }}</b> · {{ location(j) or 'Canada' }} · {{ j | money or 'Pay not listed' }}</p>
+      <p class="ph-sub muted">Posted {{ posted | ago }}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
+      <p>{{ job_meta(j) }}</p>
+    </div>
+  </header>
+  <div class="actionbar">
+    <a class="btn primary" href="{{ j.apply_url }}" target="_blank" rel="noopener noreferrer">Apply on employer site ↗</a>
+    <span class="grow"></span>
+    <a class="btn ghost sm" href="/job/{{ j.id }}" title="Open as a full page">⤢</a>
+  </div>
+  <section class="block lockcard">
+    <div class="lock-ico" aria-hidden="true">✦</div>
+    <div>
+      <h2>See how well you match this job</h2>
+      <p class="muted">Create a free account and upload your resume. You'll get a match score with a breakdown, your skill gaps,
+        a tailored resume and cover letter, the job copilot, and a list ranked for you.</p>
+      <p><a class="btn ink" href="/signup">Sign up free</a> <a class="btn ghost" href="/login?next={{ ('/jobs?sel=' ~ j.id) | urlencode }}">I have an account</a></p>
+    </div>
+  </section>
+  <article class="block jd">
+    <h2>About the job</h2>
+    {{ jd_html | safe }}
+  </article>
+</div>

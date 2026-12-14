@@ -1,0 +1,145 @@
+# FIELD TAXONOMY
+# Each field has:
+#   label           display name
+#   layout          resume layout family: professional | healthcare | trades | creative | service
+#   title:          phrases matched against the job TITLE (strong signal, weight 3)
+#   body:           phrases matched against the DESCRIPTION (weak signal, weight 1 per distinct hit)
+# Matching is case-insensitive and on word boundaries. Add your own fields or phrases freely;
+# the id (key) is what profiles use in `fields:`.
+
+fields:
+  software:
+    label: Software & IT
+    layout: professional
+    title: [software, developer, programmer, full stack, full-stack, frontend, front-end, backend, back-end, web developer, mobile developer, ios, android, devops, site reliability, sre, cloud engineer, platform engineer, qa engineer, quality assurance analyst, test automation, it support, help desk, service desk, desktop support, systems administrator, network administrator, network engineer, database administrator, it analyst, solutions architect, technical support, salesforce developer, sap consultant, application support]
+    body: [python, java, javascript, typescript, c#, .net, react, angular, node.js, kubernetes, docker, aws, azure, gcp, ci/cd, git, sql, microservices, rest api, linux]
+  data-analytics:
+    label: Data & Analytics
+    layout: professional
+    title: [data analyst, data analytics, business intelligence, bi analyst, bi developer, data engineer, analytics engineer, reporting analyst, data scientist, insights analyst, power bi, tableau, statistician, quantitative analyst, data specialist, business analyst]
+    body: [sql, power bi, tableau, excel, python, r, etl, data warehouse, dashboards, statistics, snowflake, databricks, looker]
+  ai-ml:
+    label: AI / Machine Learning
+    layout: professional
+    title: [machine learning, ml engineer, ai engineer, artificial intelligence, deep learning, nlp, computer vision, research scientist, applied scientist, llm, mlops, generative ai]
+    body: [pytorch, tensorflow, scikit-learn, transformers, llm, deep learning, neural network, model training, mlops, hugging face]
+  cybersecurity:
+    label: Cybersecurity
+    layout: professional
+    title: [security analyst, cyber, cybersecurity, information security, infosec, soc analyst, penetration tester, security engineer, threat, vulnerability, iam analyst, identity and access, grc analyst]
+    body: [siem, splunk, incident response, vulnerability management, penetration testing, iso 27001, nist, soc 2, firewall, threat intelligence]
+  engineering:
+    label: Engineering (Mechanical / Electrical / Civil / Chemical)
+    layout: professional
+    title: [mechanical engineer, electrical engineer, civil engineer, chemical engineer, structural engineer, process engineer, manufacturing engineer, project engineer, design engineer, controls engineer, hardware engineer, industrial engineer, quality engineer, engineer in training, eit, p.eng, engineering technologist, engineering technician, mechatronics, automotive engineer, aerospace engineer, geotechnical, transportation engineer, environmental engineer, asic, fpga, firmware, embedded]
+    body: [autocad, solidworks, catia, revit, plc, matlab, gd&t, finite element, p.eng, eit, peo, six sigma, lean manufacturing]
+  finance-accounting:
+    label: Finance & Accounting
+    layout: professional
+    title: [accountant, accounting, accounts payable, accounts receivable, bookkeeper, payroll, controller, financial analyst, finance, audit, auditor, tax, treasury, fp&a, cpa, cost accountant, credit analyst, investment analyst, actuarial, actuary]
+    body: [gaap, ifrs, cpa, reconciliation, general ledger, month-end, financial statements, budgeting, forecasting, quickbooks, sap fi, variance analysis]
+  banking-insurance:
+    label: Banking & Insurance
+    layout: service
+    title: [teller, banking advisor, financial advisor, personal banker, branch manager, mortgage, underwriter, claims adjuster, claims, insurance advisor, insurance broker, wealth, client service representative, relationship manager, loan officer, investment advisor, financial planner, branch]
+    body: [kyc, aml, mortgage, lending, insurance, underwriting, claims, wealth management, llqp, csc, fp canada]
+  healthcare-nursing:
+    label: Healthcare & Nursing
+    layout: healthcare
+    title: [registered nurse, rn, registered practical nurse, rpn, nurse practitioner, nurse, nursing, personal support worker, psw, health care aide, clinical nurse, charge nurse, midwife, patient care]
+    body: [patient care, cno, bls, acls, clinical, medication administration, charting, triage, nursing, epic, meditech, long-term care, acute care]
+  allied-health-pharmacy:
+    label: Allied Health & Pharmacy
+    layout: healthcare
+    title: [pharmacist, pharmacy assistant, pharmacy technician, physiotherapist, occupational therapist, respiratory therapist, medical laboratory, lab technologist, medical radiation, sonographer, paramedic, dental hygienist, dental assistant, dietitian, speech-language, kinesiologist, optician, medical office, phlebotomist, mlt, mla, rehabilitation assistant, social worker - hospital]
+    body: [ocp, pharmacy, prescriptions, patient, clinical, laboratory, specimen, physiotherapy, rehab, cmlto, mrt]
+  science-research:
+    label: Science & Research
+    layout: professional
+    title: [scientist, research associate, research assistant, laboratory technician, lab technician, chemist, biologist, microbiologist, biochemist, research coordinator, clinical research, postdoctoral, environmental scientist, geologist, physicist]
+    body: [gmp, glp, hplc, pcr, assay, laboratory, research, protocol, lims, clinical trial]
+  marketing-communications:
+    label: Marketing & Communications
+    layout: creative
+    title: [marketing, communications, social media, content, copywriter, brand, digital marketing, seo, public relations, media relations, marketing coordinator, community manager, events coordinator, growth]
+    body: [seo, sem, google analytics, hubspot, campaigns, content strategy, social media, brand, crm, email marketing]
+  sales-bizdev:
+    label: Sales & Business Development
+    layout: service
+    title: [sales, account executive, account manager, business development, sales representative, inside sales, territory manager, sales associate - b2b, bdr, sdr, key account]
+    body: [quota, pipeline, prospecting, crm, salesforce, b2b, territory, negotiation, closing]
+  customer-service:
+    label: Customer Service
+    layout: service
+    title: [customer service, customer support, call centre, call center, contact centre, client support, customer experience, customer care, receptionist, service representative, member service]
+    body: [customer service, inbound calls, resolve inquiries, contact centre, ticketing, zendesk, customer satisfaction]
+  human-resources:
+    label: Human Resources
+    layout: professional
+    title: [human resources, hr, recruiter, talent acquisition, people operations, hr generalist, hr coordinator, compensation, benefits, labour relations, payroll and benefits, learning and development]
+    body: [chrp, chrl, onboarding, recruitment, employee relations, hris, workday hcm, employment standards]
+  legal:
+    label: Legal
+    layout: professional
+    title: [lawyer, legal counsel, counsel, paralegal, law clerk, legal assistant, articling, associate lawyer, compliance officer, legal]
+    body: [litigation, contracts, paralegal, law society, regulatory, compliance, legal research]
+  education-childcare:
+    label: Education & Childcare
+    layout: service
+    title: [teacher, educator, early childhood, ece, educational assistant, tutor, instructor, professor, lecturer, teaching assistant, childcare, child care, principal, librarian, school]
+    body: [oct, ontario college of teachers, rece, curriculum, classroom, students, lesson plans, early childhood]
+  government-public-service:
+    label: Government & Public Service
+    layout: professional
+    title: [policy analyst, policy advisor, program officer, public servant, government, municipal, by-law, bylaw, clerk, legislative, program analyst, regulatory officer, inspector, ministry, public health]
+    body: [government of canada, ontario public service, municipality, policy, ministry, public sector, legislation, security clearance]
+  skilled-trades:
+    label: Skilled Trades & Apprenticeships
+    layout: trades
+    title: [electrician, plumber, millwright, welder, carpenter, hvac, refrigeration, mechanic, technician - automotive, automotive technician, apprentice, apprenticeship, journeyperson, journeyman, red seal, pipefitter, sheet metal, tool and die, machinist, cnc, industrial mechanic, heavy equipment, ironworker, gas fitter, lineman, powerline, maintenance technician, boilermaker]
+    body: [red seal, 309a, 310s, 433a, apprenticeship, journeyperson, trade certificate, gas fitter, wsib, lockout tagout, whmis]
+  manufacturing-production:
+    label: Manufacturing & Production
+    layout: trades
+    title: [production worker, production associate, assembler, assembly, machine operator, operator, general labour, general labourer, manufacturing associate, line worker, quality inspector, quality control, packager, plant, production supervisor, team member - production]
+    body: [assembly line, production, manufacturing, quality control, iso 9001, lean, 5s, shift work, machine operation]
+  logistics-warehouse-transport:
+    label: Logistics, Warehouse & Transportation
+    layout: trades
+    title: [warehouse, forklift, material handler, shipper, receiver, driver, truck driver, az driver, dz driver, delivery, courier, logistics, supply chain, dispatcher, freight, distribution centre, inventory, picker, packer, fulfillment, transport, conductor, locomotive, flight attendant, pilot, ramp agent, baggage]
+    body: [forklift, warehouse, shipping, receiving, inventory, logistics, supply chain, az licence, dz licence, dangerous goods, wms]
+  retail:
+    label: Retail
+    layout: service
+    title: [retail, sales associate, store associate, cashier, merchandiser, store manager, assistant store manager, department manager, stock, visual merchandiser, key holder, customer service associate, front end, pharmacy cashier]
+    body: [pos, point of sale, merchandising, store, retail, cash handling, inventory, customer service]
+  hospitality-food:
+    label: Hospitality & Food Service
+    layout: service
+    title: [cook, chef, line cook, server, bartender, barista, dishwasher, host, hostess, food service, restaurant, crew member, team member - restaurant, hotel, front desk agent, housekeeper, housekeeping, guest services, banquet, kitchen, food and beverage]
+    body: [food handler, food safety, smart serve, kitchen, restaurant, guest, hospitality, hotel]
+  construction:
+    label: Construction
+    layout: trades
+    title: [construction, site supervisor, project coordinator - construction, estimator, superintendent, labourer - construction, concrete, roofer, drywall, framer, surveyor, construction manager, safety officer, heavy equipment operator]
+    body: [construction, site safety, working at heights, ohsa, blueprints, estimating, procore]
+  design-creative:
+    label: Design & Creative
+    layout: creative
+    title: [designer, graphic designer, ux, ui, user experience, product designer, art director, illustrator, animator, video editor, photographer, creative, motion designer, 3d artist, game artist, interior designer]
+    body: [figma, adobe, photoshop, illustrator, indesign, after effects, portfolio, user research, prototyping, sketch]
+  social-services-nonprofit:
+    label: Social Services & Non-Profit
+    layout: service
+    title: [social worker, case manager, community worker, youth worker, support worker, counsellor, counselor, outreach, child and youth, developmental services, settlement, program coordinator, fundraising, development officer, volunteer coordinator, residential support]
+    body: [community, non-profit, nonprofit, case management, crisis intervention, ocswssw, rsw, harm reduction, vulnerable]
+  administration-office:
+    label: Administration & Office
+    layout: service
+    title: [administrative assistant, admin assistant, office administrator, office manager, executive assistant, data entry, clerk, coordinator, scheduler, records, secretary, office assistant, administrative coordinator]
+    body: [microsoft office, scheduling, calendar, filing, data entry, administrative, correspondence]
+  other:
+    label: Other
+    layout: professional
+    title: []
+    body: []

@@ -1,0 +1,92 @@
+# Fetch Canadian job postings every 6 hours.
+#
+# What runs here: fetching public postings from employer ATS APIs, health report, DB persistence.
+# What NEVER runs here: profiles, resumes, cover letters, trackers or anything personal.
+# profiles/ is git-ignored, so the runner has no profile data, by design.
+#
+# The DB is persisted with actions/cache. A jobs-only bundle (public postings + JDs) is published
+# to the `applymate-data` branch; each person runs locally, e.g. from cron:
+#   applymate import-jobs https://raw.githubusercontent.com/<you>/<repo>/applymate-data/jobs.tar.gz --notify
+# which rescores their own profiles and sends their own alerts on their own machine.
+name: fetch-jobs
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      company:
+        description: "Only this company (optional)"
+        required: false
+      dry_run:
+        description: "Dry run (fetch + classify, store nothing)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write      # only to push the jobs-only bundle to the applymate-data branch
+
+concurrency:
+  group: applymate-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e .
+
+      - name: Restore job database
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: applymate-data-${{ github.run_id }}
+          restore-keys: applymate-data-
+
+      - name: Fetch
+        env:
+          COMPANY: ${{ github.event.inputs.company }}
+          DRY: ${{ github.event.inputs.dry_run }}
+        run: |
+          args=(--no-notify)
+          if [ -n "$COMPANY" ]; then args+=(--company "$COMPANY"); fi
+          if [ "$DRY" = "true" ]; then args+=(--dry-run); fi
+          applymate fetch "${args[@]}"
+
+      - name: Health report
+        if: always()
+        run: |
+          applymate health | tee health.txt
+          echo '## ApplyMate health' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat health.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save job database
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: applymate-data-${{ github.run_id }}
+
+      - name: Publish jobs-only bundle to the applymate-data branch
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          applymate export-jobs bundle/jobs.tar.gz
+          cp health.txt bundle/health.txt
+          cd bundle
+          git init -q -b applymate-data
+          git config user.name "applymate-bot"
+          git config user.email "applymate-bot@users.noreply.github.com"
+          git add jobs.tar.gz health.txt
+          git commit -q -m "Jobs bundle $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" applymate-data
