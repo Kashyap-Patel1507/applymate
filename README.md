@@ -102,11 +102,21 @@ disappears is marked closed, never deleted. A board that comes back 404 or empty
 is flagged **needs fixing** in the health report. Logs are JSON lines in `logs/applymate.jsonl`,
 with rotation.
 
-Aggregators (Job Bank, Indeed, LinkedIn) are **off** by default (`config.yaml → aggregators`).
+Aggregators (Job Bank, Adzuna, Intern List, Indeed, LinkedIn) are switched on or off in
+`config.yaml → aggregators`; only Intern List is on in the supplied file.
 Before using any, ApplyMate checks robots.txt and a built-in terms gate. Indeed and LinkedIn are
 refused by that gate. Job Bank, if you enable it, is crawled slowly (robots crawl-delay). Its
 postings are stored as non-employer sources. When a posting links to the employer's own ATS,
-that link becomes the apply link, and the employer is recorded for auto-discovery.
+that link becomes the apply link, and the employer is recorded for auto-discovery. A job seen
+only on an aggregator is stored as `unverified` and stays out of search, matches and the dashboard
+until the employer's own site lists it too.
+
+Intern List (intern-list.com) is read from its sitemap and job pages, about 1,500 pages at one per
+second, so the first run takes about 25 minutes. Its `?k=…` category tables are Airtable embeds,
+which Airtable's robots.txt disallows, so those are not read.
+
+After a change to the location rules, `applymate recheck-locations --dry-run` lists stored jobs
+that are really outside Canada; run it without `--dry-run` to close them.
 
 Login-only portals (e.g. university co-op systems) are never scraped. Export what you can see
 and import it instead:

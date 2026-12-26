@@ -14,6 +14,7 @@ from .gc_jobs import GcJobsAdapter
 from .greenhouse import GreenhouseAdapter
 from .html_jsonld import HtmlJsonLdAdapter, SitemapJsonLdAdapter
 from .icims import IcimsAdapter
+from .internlist import InternListAdapter
 from .jobvite import JobviteAdapter
 from .lever import LeverAdapter
 from .oracle import OracleAdapter
@@ -28,9 +29,10 @@ ADAPTERS: dict[str, type[Adapter]] = {a.name: a for a in [
     WorkdayAdapter, GreenhouseAdapter, LeverAdapter, AshbyAdapter, SmartRecruitersAdapter,
     IcimsAdapter, SuccessFactorsAdapter, OracleAdapter, EightfoldAdapter, TaleoAdapter,
     UltiProAdapter, DayforceAdapter, BambooHRAdapter, WorkableAdapter, JobviteAdapter, AdpAdapter,
-    HtmlJsonLdAdapter, SitemapJsonLdAdapter, AmazonAdapter, GcJobsAdapter, JobBankAdapter, AdzunaAdapter, IndeedAdapter, LinkedInAdapter,
+    HtmlJsonLdAdapter, SitemapJsonLdAdapter, AmazonAdapter, GcJobsAdapter, JobBankAdapter, AdzunaAdapter, InternListAdapter,
+    IndeedAdapter, LinkedInAdapter,
 ]}
-AGGREGATORS = ("jobbank", "adzuna", "indeed", "linkedin")
+AGGREGATORS = ("jobbank", "adzuna", "internlist", "indeed", "linkedin")
 
 
 def get_adapter(name: str) -> Adapter:

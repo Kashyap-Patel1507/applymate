@@ -77,6 +77,14 @@ NON_CA_COUNTRIES = {"united states", "usa", "us", "united kingdom", "uk", "engla
                     "finland", "norway", "austria", "chile", "peru", "pakistan", "indonesia",
                     "thailand", "ukraine", "serbia", "bulgaria", "greece", "luxembourg",
                     "saudi arabia", "qatar", "nigeria", "kenya", "lithuania", "estonia"}
+US_MARKERS = {"united states", "united states of america", "usa", "us", "u s", "u s a"}
+# California cities seen as a bare "City, CA" (no country) on employer boards.
+CALIFORNIA_CITIES = {"san francisco", "south san francisco", "san jose", "santa clara", "san diego",
+                     "los angeles", "sunnyvale", "palo alto", "mountain view", "menlo park", "irvine",
+                     "oakland", "sacramento", "san mateo", "redwood city", "cupertino", "fremont",
+                     "burlingame", "pleasanton", "santa monica", "culver city", "santa barbara",
+                     "carlsbad", "long beach", "pasadena", "berkeley", "foster city", "torrance"}
+_NOT_A_PLACE = {"", "remote", "hybrid", "on site", "onsite", "virtual", "anywhere", "work from home"}
 
 
 @dataclass
@@ -108,6 +116,30 @@ def _country_from_hint(hint: str | None) -> str | None:
     return None
 
 
+def _ca_is_california(ntoks: list[str], hint_country: str | None) -> bool:
+    """'CA' is both Canada's country code and California's postal code. It means California next
+    to a US country/state name or a known California city, unless something else in the string
+    is clearly Canadian."""
+    if "ca" not in ntoks:
+        return False
+    # Ontario, California: "Ontario, CA, US"
+    ontario_ca = ntoks[:2] == ["ontario", "ca"]
+    for i, t in enumerate(ntoks):
+        if t in ("canada", "can") or t.endswith(" canada"):
+            return False
+        if t in PROV_LOOKUP and not (ontario_ca and i == 0):
+            return False
+        if t in CITIES and t not in AMBIGUOUS_CITIES:
+            return False
+    if any(t in CALIFORNIA_CITIES for t in ntoks):
+        return True
+    us = {t for t in ntoks if t in US_MARKERS or t in US_STATE_NAMES}
+    # "Remote (US, CA)" names two countries, so a place name is needed as well
+    if us and any(t not in us and t != "ca" and t not in _NOT_A_PLACE for t in ntoks):
+        return True
+    return norm(hint_country or "") in US_MARKERS
+
+
 def parse_location(raw: str, country_hint: str | None = None) -> Location:
     loc = Location(raw=raw or "")
     s = norm(raw)
@@ -116,6 +148,9 @@ def parse_location(raw: str, country_hint: str | None = None) -> Location:
         loc.remote = True
     tokens = [t.strip() for t in re.split(r"[,/|;()\-–]+", raw or "") if t.strip()]
     ntoks = [norm(t) for t in tokens]
+    if _ca_is_california(ntoks, hint_country):
+        loc.country = "United States"
+        return loc
     for t in ntoks:
         if t in ("canada", "ca", "can") or t.endswith(" canada"):
             loc.country = "Canada"

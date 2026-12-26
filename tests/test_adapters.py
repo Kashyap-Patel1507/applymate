@@ -283,3 +283,39 @@ def test_taleo_retired_section_is_reported(settings):
         list(get_adapter("taleo").fetch(c, CO, {"ats": "taleo", "host": "x.taleo.net", "section": "a"})); assert False
     except AdapterError as e:
         assert "retired" in str(e)
+
+
+def test_internlist_sitemap_jobs_and_canada_fix(settings, fields):  # page captured from intern-list.com
+    from applymate.adapters.base import AdapterError
+    a = get_adapter("internlist")
+    co, board = {"name": "Internlist", "key": "internlist"}, {"ats": "internlist"}
+    settings.raw["aggregators"]["internlist"] = {"enabled": False}
+    try:
+        list(a.fetch(ctx(settings, {}), co, board)); assert False
+    except AdapterError as e:
+        assert "disabled" in str(e)
+    settings.raw["aggregators"]["internlist"] = {"enabled": True}
+    base = "https://www.intern-list.com"
+    sm = ("<urlset>"
+          f"<url><loc>{base}/pm-intern-list/intern_strategy_winter_2027__at_bombardier_29046877</loc></url>"
+          f"<url><loc>{base}/swe-intern-list/intern_strategy_winter_2027__at_bombardier_29046877</loc></url>"
+          f"<url><loc>{base}/swe-intern-list/software_engineer_intern_at_acme_12345678</loc></url>"
+          f"<url><loc>{base}/job-search-blog/internship-resume</loc></url>"
+          f"<url><loc>{base}/salaries/software_engineer_intern_99999999</loc></url></urlset>")
+    c = ctx(settings, {"sitemap.xml": sm, "_29046877": load_fixture("internlist_bombardier.html")})
+    jobs = list(a.fetch(c, co, board))
+    assert [j.external_id for j in jobs] == ["29046877", "12345678"]   # deduped, blog/salary skipped
+    assert all(j.needs_detail and not j.is_employer_ats for j in jobs)
+    j = a.fetch_detail(c, jobs[0])
+    assert j.company == "Bombardier" and j.title.startswith("Intern, Aftermarket Product Strategy")
+    assert j.locations == ["Dorval, QC, Canada"] and j.country == "Canada"   # site says "US"
+    assert j.posted_at == "2026-10-31" and j.extra["aggregator_url"].endswith("_29046877")
+    assert classify(j, fields).canada
+
+
+def test_internlist_canadian_location():
+    from applymate.adapters.internlist import canadian_location
+    assert canadian_location({"addressLocality": "Toronto", "addressCountry": "US"}) == "Toronto, Canada"
+    assert canadian_location({"addressLocality": "Vancouver", "addressRegion": "BC"}) == "Vancouver, BC, Canada"
+    assert canadian_location({"addressLocality": "Andover", "addressRegion": "MA"}) is None
+    assert canadian_location({"addressLocality": "Greater Manchester"}) is None

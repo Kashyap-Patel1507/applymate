@@ -37,7 +37,7 @@ link_check:                        # re-open each job's employer page; close job
   per_run: 150                     # pages checked after each full fetch
   every_days: 3                    # re-check a job at most this often
 
-aggregators:                       # discovery only; all OFF by default
+aggregators:                       # discovery only; off unless enabled here
   jobbank:
     enabled: false
   adzuna:                         # official API; keys in env ADZUNA_APP_ID / ADZUNA_APP_KEY
@@ -46,6 +46,8 @@ aggregators:                       # discovery only; all OFF by default
     results_per_page: 50
     pages_per_keyword: 2
     max_days_old: 7
+  internlist:                     # intern-list.com sitemap + job pages (all categories)
+    enabled: true
   indeed:
     enabled: false
   linkedin:

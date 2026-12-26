@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
 from .adapters import AGGREGATORS, AdapterError, FetchContext, get_adapter
-from .classify import classify
+from .classify import classify, is_canada, parse_location
 from .config import Settings, load_companies, load_fields, save_companies
 from .db import DB
 from .http import Blocked, FetchError, HttpClient, RobotsDisallowed
@@ -329,6 +329,29 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
                  json.dumps(res.breakdown), now, now if res.kept else None, res.drop_reason))
             n += 1
     return n
+
+
+def recheck_locations(db, source: str | None = None, dry_run: bool = False) -> list[dict]:
+    """Close stored jobs that the current location rules no longer place in Canada (for example
+    "San Jose, CA, US" once read as Canada). Their postings are marked as skipped so the next
+    fetch doesn't reopen them. Returns the affected jobs."""
+    rows = db.q("SELECT id, company, title, location_raw, source FROM jobs"
+                " WHERE status IN ('open','unverified') AND country='Canada'"
+                + (" AND source=?" if source else ""), (source,) if source else ())
+    bad = []
+    for j in rows:
+        locs = [parse_location(x) for x in (j["location_raw"] or "").split(" | ") if x.strip()]
+        # act only when every location is positively foreign; unknown ones are left alone
+        if locs and all(l.country and not is_canada(l) for l in locs):
+            bad.append(j)
+    if not dry_run:
+        for j in bad:
+            for s in db.q("SELECT board_key, external_id FROM job_sources WHERE job_id=?", (j["id"],)):
+                mark_skipped(db, s["board_key"], s["external_id"], "outside Canada")
+            with db.tx() as conn:
+                conn.execute("DELETE FROM job_sources WHERE job_id=?", (j["id"],))
+                conn.execute("UPDATE jobs SET status='closed', closed_at=? WHERE id=?", (now_iso(), j["id"]))
+    return bad
 
 
 def reindex_keywords(settings, db, job_ids: list[int] | None = None) -> int:

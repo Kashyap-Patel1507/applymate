@@ -448,6 +448,19 @@ def reindex(app: App) -> None:
         click.echo(f"Rescored profile {p.id}.")
 
 
+@main.command("recheck-locations")
+@click.option("--source", default=None, help="Only jobs from this ATS/source.")
+@click.option("--dry-run", is_flag=True, help="List the affected jobs without closing them.")
+@pass_app
+def recheck_locations_cmd(app: App, source, dry_run) -> None:
+    """Close stored jobs that turn out to be outside Canada (after location-rule changes)."""
+    from .pipeline import recheck_locations
+    bad = recheck_locations(app.db, source, dry_run)
+    for j in bad:
+        click.echo(f"{j['id']}  {j['source']}  {j['company']} - {j['title']} ({j['location_raw']})")
+    click.echo(f"{len(bad)} jobs outside Canada {'found (nothing changed)' if dry_run else 'closed'}.")
+
+
 @main.command("export-jobs")
 @click.argument("out", type=click.Path(dir_okay=False))
 @pass_app

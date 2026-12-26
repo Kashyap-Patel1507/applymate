@@ -21,6 +21,9 @@ TERMS = {
                       "Crawl-delay: 5; content is published under the Open Government Licence."),
     "adzuna": (True, "Adzuna offers an official keyed search API for developers; used within the plan's "
                      "call limits. Keys come from ADZUNA_APP_ID / ADZUNA_APP_KEY only."),
+    "internlist": (True, "intern-list.com robots.txt allows all crawlers (only Bytespider is blocked); "
+                         "only its sitemap and job pages are read. Its category tables are Airtable "
+                         "embeds, which airtable.com/robots.txt disallows, so those are never fetched."),
     "indeed": (False, "Indeed's terms of service prohibit scraping/automated access to its "
                       "site; skipped. Use employer ATS sources instead."),
     "linkedin": (False, "LinkedIn's robots.txt disallows generic crawlers and its User Agreement "

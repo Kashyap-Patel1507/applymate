@@ -109,6 +109,21 @@ def test_pay_and_yoe():
     ("Seattle, WA", None, None, "United States", False),
     ("Montréal, Québec", "Montreal", "QC", "Canada", False),
     ("Hybrid - Vancouver, BC", "Vancouver", "BC", "Canada", False),
+    # "CA" = California
+    ("San Jose, CA, US", None, None, "United States", False),
+    ("Dana Point, CA, United States", None, None, "United States", False),
+    ("New York City, NY; San Francisco, CA", None, None, "United States", False),
+    ("US, CA, Santa Clara", None, None, "United States", False),
+    ("Ontario, CA, US", None, None, "United States", False),
+    ("Richmond, CA, United States", None, None, "United States", False),
+    # "CA" = Canada
+    ("Toronto, ON, CA", "Toronto", "ON", "Canada", False),
+    ("CA, Ontario, Brockville", None, "ON", "Canada", False),
+    ("CA-Quebec-Mirabel", "Mirabel", "QC", "Canada", False),
+    ("Vancouver, CA / New York, US", "Vancouver", "BC", "Canada", False),
+    ("San Francisco, CA; Toronto, Canada", "Toronto", "ON", "Canada", False),
+    ("Remote (US, CA)", None, None, "Canada", True),
+    ("CA", None, None, "Canada", False),
 ])
 def test_location(s, city, prov, country, remote):
     loc = parse_location(s)
