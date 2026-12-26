@@ -324,3 +324,4 @@ details summary { cursor:pointer; }
 .daychip:hover, .daychip.on { background:var(--accent-soft); }
 .freshbar { display:block; text-align:center; font-weight:650; padding:9px 12px; margin-bottom:10px; border-radius:10px; background:var(--accent-soft); color:var(--accent-ink); text-decoration:none; }
 .freshbar[hidden] { display:none; }
+.pill.repost { background:#fef0c7; color:#93370d; }

@@ -334,3 +334,30 @@ def test_new_jobs_bar(local, db):
     assert f'data-fresh="{jid}"' in c.get("/jobs").text and 'data-fresh=' in c.get("/p/jordan/jobs").text
     assert c.get(f"/fresh?after={jid}").json() == {"new": 0}
     assert c.get(f"/fresh?after={jid - 1}").json() == {"new": 1}
+
+
+def test_reposted_label_and_hide_filter(local, db, settings, fields):
+    from datetime import datetime, timedelta, timezone
+    c, jid = local
+    ago = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).replace(microsecond=0).isoformat()
+    def add(title, listings, posted=2):               # listings: (first seen days ago, still active)
+        j, _ = job_row(db, settings, fields, title, "SQL", company=title + " Co")
+        db.x("UPDATE jobs SET first_seen=?, posted_at=?, posted_ts=NULL WHERE id=?",
+             (ago(max(d for d, _a in listings)), ago(posted)[:10], j["id"]))
+        db.x("DELETE FROM job_sources WHERE job_id=?", (j["id"],))
+        for n, (d, active) in enumerate(listings):
+            db.x("INSERT INTO job_sources (job_id, source, board_key, external_id, url, is_employer_ats, first_seen,"
+                 " last_seen, active) VALUES (?,'x','x',?,'https://x',1,?,?,?)", (j["id"], f"{title}{n}", ago(d), ago(0), active))
+        return j["id"]
+    moved = add("Moved Date", [(20, 1)])
+    add("Replaced Listing", [(20, 0), (2, 1)])
+    add("Second Opening", [(20, 1), (2, 1)])
+    add("Plain New", [(2, 1)])
+    page = c.get("/jobs").text
+    assert page.count("Reposted 2 days ago · first seen") == 2
+    assert "Reposted 2 days ago (first seen" in c.get(f"/job/{moved}/pane").text
+    assert "Reposted 2 days ago (first seen" in c.get(f"/p/jordan/job/{moved}/pane").text
+    for url in ("/jobs?hide_reposts=1", "/p/jordan/jobs?tab=all&hide_reposts=1"):
+        page = c.get(url).text
+        assert "Second Opening" in page and "Plain New" in page
+        assert "Moved Date" not in page and "Replaced Listing" not in page

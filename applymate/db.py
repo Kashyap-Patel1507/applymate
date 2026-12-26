@@ -7,6 +7,7 @@ documents, saved_searches, notifications, board_counts, profile_runs.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -176,6 +177,22 @@ class DB:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
+        self._open_schema()
+        self._relink_descriptions()
+
+    def _relink_descriptions(self) -> None:
+        """jobs.jd_path is absolute, so it breaks when the project folder is moved or renamed.
+        Point such rows at the same file in the current data folder, if it is there."""
+        jd = self.path.resolve().parent / "jd"
+        prefix = f"{jd}{os.sep}"
+        with self.tx() as c:
+            rows = c.execute("SELECT id, jd_path FROM jobs WHERE jd_path IS NOT NULL"
+                             " AND substr(jd_path,1,?)<>?", (len(prefix), prefix)).fetchall()
+            c.executemany("UPDATE jobs SET jd_path=? WHERE id=?", [
+                (str(jd / f"{i}.md"), i) for i, old in rows
+                if not os.path.exists(old) and (jd / f"{i}.md").exists()])
+
+    def _open_schema(self) -> None:
         with self.connect() as c:
             c.executescript(SCHEMA)
             if "posted_ts" not in {r[1] for r in c.execute("PRAGMA table_info(jobs)")}:   # older database

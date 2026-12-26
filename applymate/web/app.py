@@ -32,7 +32,7 @@ from ..db import DB
 from ..logging_setup import get_logger
 from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_profile,
                         list_profiles, load_profile)
-from ..search import INDUSTRIES, SearchParams, default_list, posted_when, search
+from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, search
 from ..store import read_jd
 from .. import copilot
 from ..tracker import (STATUSES, TrackerError, applications_by_company, applied_count, closing_soon, list_by_status,
@@ -70,6 +70,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
     env.filters["fromjson"] = lambda s: json.loads(s) if isinstance(s, str) and s else (s or [])
     env.filters["posted"] = _posted
     env.filters["ago"] = _ago
+    env.filters["day"] = _day
     env.globals["applied_count"] = lambda job_id: applied_count(db, job_id)
     env.filters["nice"] = _nice
 
@@ -313,7 +314,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ public job board (no account)
     def public_job(job_id: int) -> dict:
-        j = db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
+        j = db.one(f"SELECT j.*, {REPOSTED} AS reposted FROM jobs j WHERE j.id=?", (job_id,))
         if not j:
             raise HTTPException(404, "job not found")
         jd = (read_jd(j) or "").split("\n---\n", 1)[-1]
@@ -325,6 +326,8 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
         params.limit = NO_LIMIT
         rows = search(db, settings, None, params)
+        if q.get("hide_reposts"):
+            rows = [r for r in rows if not r["reposted"]]
         sort = q.get("sort", "posted")
         rows = _sort(rows, sort if sort in SORT_KEYS else "posted",
                      q.get("dir", "asc" if sort in ("deadline", "company") else "desc"))
@@ -391,7 +394,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
     # ------------------------------------------------------------------ jobs
     APPLIED = ("applied", "assessment", "interview", "offer")
     TABS = ("matches", "all", "liked", "applied", "hidden", "flagged")
-    PAGE_KEYS = ("sort", "dir", "tab", "page", "sel", "hide_applied")
+    PAGE_KEYS = ("sort", "dir", "tab", "page", "sel", "hide_applied", "hide_reposts")
 
     def _jobs_rows(p: Profile, q: dict, tab: str) -> tuple[list[dict], SearchParams]:
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
@@ -420,10 +423,12 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
             rows = [r for r in rows if not r["hidden"]]
         if q.get("hide_applied") and tab != "applied":
             rows = [r for r in rows if (r.get("app_status") or "new") not in APPLIED]
+        if q.get("hide_reposts"):
+            rows = [r for r in rows if not r.get("reposted")]
         return rows, params
 
     def pane_ctx(p: Profile, job_id: int) -> dict:
-        j = db.one("SELECT j.*, pj.score, pj.matched_json, pj.missing_json, pj.flagged, pj.flag_reasons_json,"
+        j = db.one(f"SELECT j.*, {REPOSTED} AS reposted, pj.score, pj.matched_json, pj.missing_json, pj.flagged, pj.flag_reasons_json,"
                    " pj.breakdown_json, pj.drop_reason, a.status AS app_status, a.notes AS app_notes,"
                    " COALESCE(m.liked,0) AS liked, COALESCE(m.hidden,0) AS hidden FROM jobs j"
                    " LEFT JOIN profile_jobs pj ON pj.job_id=j.id AND pj.profile_id=?"
@@ -796,7 +801,13 @@ def _nice(v) -> str:
 def _posted(j: dict) -> str:
     """'Posted 5 hours ago', or 'Found 3 days ago' when the employer gives no usable posting date."""
     known, when = posted_when(j)
-    return f"{'Posted' if known else 'Found'} {_ago(when)}"
+    return f"{'Reposted' if j.get('reposted') else 'Posted' if known else 'Found'} {_ago(when)}"
+
+
+def _day(d: str | None) -> str:
+    """'2026-12-07T22:11:39+00:00' -> 'Dec 7'."""
+    t = date.fromisoformat(str(d)[:10])
+    return f"{t:%b} {t.day}" + ("" if t.year == date.today().year else f", {t.year}")
 
 
 def _ago(d: str | None) -> str:

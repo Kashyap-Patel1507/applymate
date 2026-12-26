@@ -1918,12 +1918,11 @@ companies:
     wd: 5
     site: brookfield
     kind: corporate
-    verified: false
-    verified_note: 'RobotsDisallowed: https://brookfield.wd5.myworkdayjobs.com/wday/cxs/brookfield/brookfield/jobs: robots.txt
-      HTTP 429; treated as disallow for now'
-    verified_at: null
+    verified: true
+    verified_note: verified by successful fetch
+    verified_at: '2026-12-26T16:59:13+00:00'
     source: discovered
-  verified: false
+  verified: true
 - name: BRP
   key: brp
   sectors:

@@ -19,14 +19,18 @@ def today() -> date:
     return datetime.now(timezone.utc).date()
 
 
+# Combining marks that can sit on a Latin letter. Called on every full description, so no per-character loop.
+_ACCENTS = re.compile("[\u0300-\u034e\u0350-\u036f\u1ab0-\u1abd\u1abf-\u1ace\u1dc0-\u1dff\u20d0-\u20dc\u20e1\u20e5-\u20f0\ufe20-\ufe2f]")
+_NOT_WORD = re.compile(r"[^a-z0-9+#]+")
+
+
 def norm(text: str | None) -> str:
     """Lowercase, strip accents, collapse non-alphanumerics to single spaces."""
     if not text:
         return ""
-    t = unicodedata.normalize("NFKD", text)
-    t = "".join(c for c in t if not unicodedata.combining(c)).lower()
-    t = re.sub(r"[^a-z0-9+#]+", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    if not text.isascii():
+        text = _ACCENTS.sub("", unicodedata.normalize("NFKD", text))
+    return _NOT_WORD.sub(" ", text.lower()).strip()
 
 
 def slugify(text: str, max_len: int = 60) -> str:

@@ -204,6 +204,9 @@ applymate serve          # http://127.0.0.1:8000
 * **Jobs**: filters, sortable columns, a flagged tab, and per job: Generate, Download Resume
   PDF, Download Cover Letter PDF, Download both (.zip), View match notes. Download buttons read
   "Not generated yet" until the files exist, and Generate shows a loading state.
+* **Reposts**: a job is labelled *Reposted* when the employer moves its posting date, or replaces the
+  listing, after ApplyMate first saw it; **Hide reposts** filters them out. Reposts from before
+  the first fetch can't be known.
 * **Job detail**: the description on the left; on the right the match breakdown, ATS coverage,
   inline PDF previews, and Regenerate with an extra-instructions box.
 * **Find Jobs**: the custom search form, "Search live now", "Search without a profile" and

@@ -76,7 +76,7 @@
          {% if not public %}data-jobctx data-job="{{ j.id }}" data-profile="{{ p.id }}"{% endif %}>
   <div class="jc-main">
     <div class="jc-top">
-      <span class="pill time">{{ j | posted }}</span>
+      <span class="pill {{ 'repost' if j.reposted else 'time' }}">{{ j | posted }}{% if j.reposted %} · first seen {{ j.first_seen | day }}{% endif %}</span>
       {% set na = applied_count(j.id) %}<span class="pill" title="People using this ApplyMate who applied. Employers don't publish their own totals.">{{ na }} applied on ApplyMate</span>
       {% if j.deadline %}<span class="pill dead">Closes {{ j.deadline }}</span>{% endif %}
       {% if j.flagged %}<span class="pill flagp">⚑ Flagged</span>{% endif %}

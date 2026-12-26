@@ -5,7 +5,7 @@
     <div class="ph-text">
       <h1>{{ j.title }}</h1>
       <p class="ph-sub"><b>{{ j.company }}</b> · {{ location(j) or 'Canada' }} · {{ j | money or 'Pay not listed' }}</p>
-      <p class="ph-sub muted">{{ j | posted }} · {{ applied_count(j.id) }} applied on ApplyMate{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
+      <p class="ph-sub muted">{{ j | posted }}{% if j.reposted %} (first seen {{ j.first_seen | day }}){% endif %} · {{ applied_count(j.id) }} applied on ApplyMate{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
       <p>{{ job_meta(j) }}</p>
     </div>
   </header>

@@ -142,6 +142,16 @@ def _overlay_profile(profile: Profile, p: SearchParams) -> Profile:
 POSTED_KNOWN = "(j.posted_at IS NOT NULL AND j.posted_at <= date(substr(j.last_seen,1,10),'+1 day'))"
 
 
+# Reposted: the employer moved the posting date to after we first saw the job, or replaced the listing
+# with a new one. A new listing beside one that is still up is a second opening, not a repost.
+_NEXT_DAY = "date(substr(j.first_seen,1,10),'+1 day')"
+REPOSTED = (f"({POSTED_KNOWN} AND j.posted_at > {_NEXT_DAY} AND NOT ("
+            "EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id=j.id AND s.is_employer_ats=1 AND s.active=1"
+            f" AND s.first_seen >= {_NEXT_DAY}) AND "
+            "EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id=j.id AND s.is_employer_ats=1 AND s.active=1"
+            f" AND s.first_seen < {_NEXT_DAY})))")
+
+
 def posted_when(j: dict) -> tuple[bool, str]:
     """(is it the real posting time?, ISO time or date); falls back to when the job was first seen."""
     if j.get("posted_ts"):
@@ -208,12 +218,12 @@ def search(db: DB, settings, profile: Profile | None, params: SearchParams | Non
         return default_list(db, profile, p)
     where, args = _sql_filter(p)
     if profile is not None:
-        sql = (f"SELECT j.*, a.status AS app_status FROM jobs j LEFT JOIN applications a"
+        sql = (f"SELECT j.*, {REPOSTED} AS reposted, a.status AS app_status FROM jobs j LEFT JOIN applications a"
                f" ON a.job_id=j.id AND a.profile_id=? WHERE {where}")
         rows = db.q(sql, [profile.id, *args])
         matcher = ProfileMatcher(_overlay_profile(profile, p), settings)
     else:
-        rows = db.q(f"SELECT j.*, NULL AS app_status FROM jobs j WHERE {where}", args)
+        rows = db.q(f"SELECT j.*, {REPOSTED} AS reposted, NULL AS app_status FROM jobs j WHERE {where}", args)
         terms = [p.keywords] if p.keywords else []
         matcher = ProfileMatcher(None, settings, keyword_mode_terms=terms + list(p.skills))
         if p.location and _loc_kind(p.location)[0] == "city":
@@ -255,7 +265,7 @@ def default_list(db: DB, profile: Profile, p: SearchParams | None = None, flagge
     if p.status:
         where.append("COALESCE(a.status,'new')=?")
         args.append(p.status)
-    sql = ("SELECT j.*, pj.score, pj.matched_json, pj.missing_json, pj.flagged, pj.flag_reasons_json,"
+    sql = (f"SELECT j.*, {REPOSTED} AS reposted, pj.score, pj.matched_json, pj.missing_json, pj.flagged, pj.flag_reasons_json,"
            " pj.breakdown_json, a.status AS app_status FROM jobs j"
            " JOIN profile_jobs pj ON pj.job_id=j.id"
            " LEFT JOIN applications a ON a.job_id=j.id AND a.profile_id=pj.profile_id"

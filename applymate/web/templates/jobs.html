@@ -32,6 +32,7 @@
     <input name="min_score" type="number" min="0" max="100" placeholder="Min match %" value="{{ params.min_score if params.min_score is not none else '' }}" aria-label="Minimum match" class="{{ 'set' if params.min_score is not none }}">
     <select name="status" aria-label="Status" class="{{ 'set' if params.status }}"><option value="">Any status</option>{% for s in STATUSES %}<option value="{{ s }}" {{ 'selected' if params.status == s }}>{{ s | nice }}</option>{% endfor %}</select>
     <label class="chkchip {{ 'set' if q.get('hide_applied') }}"><input type="checkbox" name="hide_applied" value="1" {{ 'checked' if q.get('hide_applied') }}> Hide applied</label>
+    <label class="chkchip {{ 'set' if q.get('hide_reposts') }}"><input type="checkbox" name="hide_reposts" value="1" {{ 'checked' if q.get('hide_reposts') }}> Hide reposts</label>
     <a href="/p/{{ p.id }}/jobs?tab={{ tab }}" class="clear">Clear</a>
   </div>
 </form>

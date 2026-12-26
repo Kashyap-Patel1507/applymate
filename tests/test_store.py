@@ -88,3 +88,20 @@ def test_upgrade_survives_processes_starting_together(tmp_path):
     code = "import sys; from pathlib import Path; from applymate.db import DB; DB(Path(sys.argv[1]))"
     ps = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path / "old.db")]) for _ in range(6)]
     assert [p.wait() for p in ps] == [0] * 6
+
+
+def test_descriptions_survive_moving_the_project_folder(tmp_path):
+    import shutil
+    from applymate.db import DB
+    from applymate.store import read_jd
+    old, new = tmp_path / "Projects" / "data", tmp_path / "Project" / "data"
+    d = DB(old / "a.db")
+    (old / "jd").mkdir()
+    (old / "jd" / "1.md").write_text("the description")
+    d.x("INSERT INTO jobs (id, fingerprint, company, company_key, title, first_seen, last_seen, jd_path)"
+        " VALUES (1,'f','A','a','T','2026-01-01','2026-01-01',?)", (str((old / "jd" / "1.md").resolve()),))
+    d.close()
+    new.parent.mkdir()
+    shutil.move(old, new)
+    d = DB(new / "a.db")
+    assert read_jd(d.one("SELECT * FROM jobs")) == "the description"
