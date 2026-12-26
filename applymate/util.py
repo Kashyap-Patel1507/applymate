@@ -153,6 +153,25 @@ MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
 
 
+def parse_timestamp(value) -> str | None:
+    """Exact time as a UTC ISO string, or None when the value is only a date, has no time zone
+    or lies in the future."""
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    try:
+        if isinstance(value, (int, float)):
+            t = datetime.fromtimestamp(value / 1000.0 if value > 1e11 else value, tz=timezone.utc)
+        else:
+            s = re.sub(r"(\.\d{1,6})\d*", r"\1", str(value).strip()).replace("Z", "+00:00")
+            t = datetime.fromisoformat(s)
+    except (OverflowError, OSError, ValueError):
+        return None
+    if t.tzinfo is None or (t.hour, t.minute, t.second) == (0, 0, 0):   # midnight = a plain date
+        return None
+    t = t.astimezone(timezone.utc).replace(microsecond=0)
+    return t.isoformat() if t <= datetime.now(timezone.utc) + timedelta(minutes=5) else None
+
+
 def parse_date(value) -> str | None:
     """Parse many date shapes into ISO date (YYYY-MM-DD). Returns None if unknown."""
     if value is None or value == "":

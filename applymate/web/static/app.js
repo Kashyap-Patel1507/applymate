@@ -19,6 +19,16 @@
   const jobUrl = (ctx, tail) => `/p/${ctx.dataset.profile}/job/${ctx.dataset.job}/${tail}`;
   const ctxsFor = (jobId) => $$(`[data-jobctx][data-job="${jobId}"]`);
 
+  // ------------------------------------------------------------ "new jobs" bar
+  const bar = $('[data-fresh]');
+  if (bar) setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const n = (await (await fetch('/fresh?after=' + bar.dataset.fresh)).json()).new;
+      if (n) { bar.textContent = `${n} new job${n === 1 ? '' : 's'} found. Click to refresh`; bar.hidden = false; }
+    } catch (e) { /* server restarting: try again next time */ }
+  }, 30000);
+
   // ------------------------------------------------------------ detail drawer
   const drawer = $('#drawer'), paneBox = $('#pane');
   let current = null;   // the card whose details are open

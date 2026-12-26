@@ -320,3 +320,7 @@ details summary { cursor:pointer; }
 .appco-head { display:flex; align-items:center; gap:10px; margin-bottom:6px; } .appco-head .logo { width:32px; height:32px; font-size:14px; border-radius:9px; }
 .appjob { display:flex; gap:12px; align-items:center; padding:8px 0 8px 42px; flex-wrap:wrap; }
 @media (max-width:860px) { .ac-opts { grid-template-columns:1fr; } .appjob { padding-left:0; } }
+.daychip { font-size:12px; font-weight:650; padding:6px 12px; border-radius:999px; border:1px solid #d0d4fb; background:#fff; color:var(--accent-ink); text-decoration:none; }
+.daychip:hover, .daychip.on { background:var(--accent-soft); }
+.freshbar { display:block; text-align:center; font-weight:650; padding:9px 12px; margin-bottom:10px; border-radius:10px; background:var(--accent-soft); color:var(--accent-ink); text-decoration:none; }
+.freshbar[hidden] { display:none; }

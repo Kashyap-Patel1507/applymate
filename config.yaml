@@ -31,6 +31,15 @@ fetch:
   html:
     max_detail_pages: 200
   needs_fixing_after_failures: 3
+  watch:                           # `applymate watch`: continuous scanning
+    with_dashboard: true           # `applymate serve` starts it too (never on a hosted server)
+    every_minutes:                 # time between scans (minimum 5); a longer scan simply repeats
+      default: 30
+      greenhouse: 10
+      lever: 10
+      ashby: 10
+      workable: 10
+      internlist: 60
 
 link_check:                        # re-open each job's employer page; close jobs that are gone
   enabled: true

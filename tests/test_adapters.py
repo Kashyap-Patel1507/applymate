@@ -319,3 +319,17 @@ def test_internlist_canadian_location():
     assert canadian_location({"addressLocality": "Vancouver", "addressRegion": "BC"}) == "Vancouver, BC, Canada"
     assert canadian_location({"addressLocality": "Andover", "addressRegion": "MA"}) is None
     assert canadian_location({"addressLocality": "Greater Manchester"}) is None
+
+
+def test_taleo_future_dates_are_not_posting_dates(settings):  # some employers show another date column
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+    day = lambda n: (date.today() + timedelta(days=n)).isoformat()
+    def posted(*dates):
+        data = {"requisitionList": [{"contestNo": str(i), "column": ["Miner", "Ontario", d]} for i, d in enumerate(dates)],
+                "pagingData": {"totalCount": len(dates), "pageSize": 25}}
+        c = SimpleNamespace(http=SimpleNamespace(post_json=lambda *a, **k: data))
+        return [j.posted_at for j in get_adapter("taleo").fetch(
+            c, CO, {"ats": "taleo", "host": "x.taleo.net", "section": "2", "portal": "1"})]
+    assert posted(day(-3), day(30)) == [None, None]
+    assert posted(day(-3), day(-1)) == [day(-3), day(-1)]

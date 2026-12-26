@@ -28,8 +28,11 @@
 
 <div class="feedwrap">
   <section class="feedcol">
+    <a class="freshbar" data-fresh="{{ latest_id }}" href="?{{ qs(page=None, sel=None) }}" hidden></a>
     <div class="feedmeta">
-      <span class="muted">{{ total }} job{{ '' if total == 1 else 's' }}</span>
+      <span class="muted">{{ total }} job{{ '' if total == 1 else 's' }}{% if last_scan %} · last scan finished {{ last_scan | ago }}{% endif %}</span>
+      {% set day = params.posted_within_days == 1 %}
+      <a class="daychip {{ 'on' if day }}" href="?{{ qs(posted_within_days=None if day else 1, page=None, sel=None) }}">Last 24 hours{{ ' ✕' if day }}</a>
       {% set cur = q.get('sort', 'posted') %}
       <label class="sortsel">Sort by
         <select data-nav aria-label="Sort by">

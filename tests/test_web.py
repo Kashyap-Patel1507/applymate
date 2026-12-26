@@ -291,3 +291,46 @@ def test_backup_packs_database_and_rotates(settings, db, tmp_path):
     names = tarfile.open(p).getnames()
     assert "data/applymate.db" in names
     assert len(list(dest.glob("applymate-*.tar.gz"))) == 2
+
+
+def test_posted_age_24h_filter_and_applied_count(local, db, settings, fields):
+    from datetime import datetime, timedelta, timezone
+    c, jid = local
+    now = datetime.now(timezone.utc)
+    iso = lambda **kw: (now - timedelta(**kw)).replace(microsecond=0).isoformat()
+    def add(title, **cols):
+        j, _ = job_row(db, settings, fields, title, "SQL", company=title + " Co")
+        db.x(f"UPDATE jobs SET {','.join(k + '=?' for k in cols)} WHERE id=?", [*cols.values(), j["id"]])
+    add("Fresh Analyst", posted_ts=iso(hours=5), posted_at=iso(hours=5)[:10])
+    add("Stale Analyst", posted_ts=iso(hours=30), posted_at=iso(hours=30)[:10])
+    # future "posted" date: fall back to when it was found
+    add("Future Analyst", posted_at=(now + timedelta(days=30)).date().isoformat(), first_seen=iso(days=10))
+    page = c.get("/jobs").text
+    assert "Posted 5 hours ago" in page and "Found 1 week ago" in page
+    assert page.index("Fresh Analyst") < page.index("Stale Analyst") < page.index("Future Analyst")
+    day = c.get("/jobs?posted_within_days=1").text
+    assert "Fresh Analyst" in day and "Stale Analyst" not in day and "Future Analyst" not in day
+    assert "0 applied on ApplyMate" in c.get(f"/job/{jid}/pane").text
+    db.x("INSERT INTO applications (profile_id, job_id, status, updated_at) VALUES ('a',?,'applied',?),"
+         " ('b',?,'interview',?), ('c',?,'saved',?)", (jid, iso(), jid, iso(), jid, iso()))
+    assert "2 applied on ApplyMate" in c.get(f"/job/{jid}/pane").text
+    assert "2 applied on ApplyMate" in c.get("/jobs").text
+
+
+def test_job_board_lists_every_open_job(local, db):
+    c, jid = local
+    cols = [r["name"] for r in db.q("PRAGMA table_info(jobs)") if r["name"] not in ("id", "fingerprint", "title", "jd_path")]
+    with db.tx() as conn:
+        conn.executemany(f"INSERT INTO jobs (fingerprint, title, {','.join(cols)})"
+                         f" SELECT ?, ?, {','.join(cols)} FROM jobs WHERE id=?",
+                         [(f"fp{i}", f"Bulk {i}", jid) for i in range(5100)])
+        conn.execute("UPDATE jobs SET posted_at=NULL, first_seen='2999-01-01T00:00:00+00:00' WHERE title='Bulk 5099'")
+    page = c.get("/jobs").text
+    assert "5101 jobs" in page and "Bulk 5099" in page       # the last one added is listed first
+
+
+def test_new_jobs_bar(local, db):
+    c, jid = local
+    assert f'data-fresh="{jid}"' in c.get("/jobs").text and 'data-fresh=' in c.get("/p/jordan/jobs").text
+    assert c.get(f"/fresh?after={jid}").json() == {"new": 0}
+    assert c.get(f"/fresh?after={jid - 1}").json() == {"new": 1}

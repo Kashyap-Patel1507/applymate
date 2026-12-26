@@ -67,3 +67,24 @@ def test_gone_from_employer_site_closes_even_if_job_board_still_lists_it(setting
     assert db.one("SELECT status FROM jobs WHERE id=?", (jid,))["status"] == "closed"
     upsert_job(db, agg, classify(agg, fields), settings.jd_dir)                # board still shows it
     assert db.one("SELECT status FROM jobs WHERE id=?", (jid,))["status"] == "closed"
+
+
+def test_older_database_gets_posted_ts_column(tmp_path):
+    from applymate.db import DB
+    d = DB(tmp_path / "old.db")
+    d.x("ALTER TABLE jobs DROP COLUMN posted_ts")
+    d.close()
+    d = DB(tmp_path / "old.db")
+    assert "posted_ts" in {r["name"] for r in d.q("PRAGMA table_info(jobs)")}
+
+
+def test_upgrade_survives_processes_starting_together(tmp_path):
+    import subprocess
+    import sys
+    from applymate.db import DB
+    d = DB(tmp_path / "old.db")
+    d.x("ALTER TABLE jobs DROP COLUMN posted_ts")
+    d.close()
+    code = "import sys; from pathlib import Path; from applymate.db import DB; DB(Path(sys.argv[1]))"
+    ps = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path / "old.db")]) for _ in range(6)]
+    assert [p.wait() for p in ps] == [0] * 6

@@ -16,7 +16,7 @@ import json
 import re
 import secrets
 import zipfile
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -32,10 +32,10 @@ from ..db import DB
 from ..logging_setup import get_logger
 from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_profile,
                         list_profiles, load_profile)
-from ..search import INDUSTRIES, SearchParams, default_list, search
+from ..search import INDUSTRIES, SearchParams, default_list, posted_when, search
 from ..store import read_jd
 from .. import copilot
-from ..tracker import (STATUSES, TrackerError, applications_by_company, closing_soon, list_by_status,
+from ..tracker import (STATUSES, TrackerError, applications_by_company, applied_count, closing_soon, list_by_status,
                        marks, record_submission, set_mark,
                        set_status, stats)
 from ..util import now_iso
@@ -68,7 +68,9 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
     env.filters["md"] = md.render
     env.filters["money"] = _money
     env.filters["fromjson"] = lambda s: json.loads(s) if isinstance(s, str) and s else (s or [])
+    env.filters["posted"] = _posted
     env.filters["ago"] = _ago
+    env.globals["applied_count"] = lambda job_id: applied_count(db, job_id)
     env.filters["nice"] = _nice
 
     # ------------------------------------------------------------------ helpers
@@ -119,6 +121,15 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         n = db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"]
         last = db.one("SELECT MAX(finished_at) t FROM runs WHERE dry_run=0")
         return {"ok": True, "open_jobs": n, "last_fetch": (last or {}).get("t")}
+
+    @app.get("/fresh")
+    def fresh(after: int = 0):
+        """How many open jobs were added after job id `after` (the page polls this)."""
+        return {"new": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open' AND id>?", (after,))["n"]}
+
+    def scan_info() -> dict:
+        return {"latest_id": db.one("SELECT COALESCE(MAX(id),0) n FROM jobs")["n"],
+                "last_scan": (db.one("SELECT MAX(finished_at) t FROM runs WHERE dry_run=0") or {}).get("t")}
 
     TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
     upload_dir = lambda: settings.data_dir / "uploads"
@@ -312,7 +323,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
     def public_jobs(request: Request):
         q = dict(request.query_params)
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
-        params.limit = 5000
+        params.limit = NO_LIMIT
         rows = search(db, settings, None, params)
         sort = q.get("sort", "posted")
         rows = _sort(rows, sort if sort in SORT_KEYS else "posted",
@@ -328,7 +339,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
             sel = int(q.get("sel") or 0)
         except ValueError:
             sel = 0
-        return render(request, "public_jobs.html", {"open_drawer": bool(sel),
+        return render(request, "public_jobs.html", {**scan_info(), "open_drawer": bool(sel),
             "rows": rows, "params": params, "q": q, "total": total, "page": page, "pages": pages, "sel": sel,
             "n_all": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"],
             "n_companies": db.one("SELECT COUNT(DISTINCT company_key) n FROM jobs WHERE status='open'")["n"],
@@ -386,7 +397,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
         if tab in ("all", "liked", "applied", "hidden"):   # every open posting, scored for this profile
             params.include_dropped = True
-            params.limit = 5000
+            params.limit = NO_LIMIT
             rows = search(db, settings, p, params)
         elif tab == "flagged":
             rows = default_list(db, p, params, flagged=True)
@@ -470,7 +481,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
                               " WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=1 AND j.status='open'",
                               (p.id,))["n"],
         }
-        return render(request, "jobs.html", {"p": p, "rows": rows, "params": params, "q": q, "tab": tab,
+        return render(request, "jobs.html", {**scan_info(), "p": p, "rows": rows, "params": params, "q": q, "tab": tab,
                                              "total": total, "page": page, "pages": pages, "sel": sel,
                                              "counts": counts, "n_flagged": counts["flagged"],
                                              "open_drawer": bool(pane), **(pane or {}),
@@ -782,10 +793,27 @@ def _nice(v) -> str:
     return NICE.get(v.lower(), v[:1].upper() + v[1:])
 
 
+def _posted(j: dict) -> str:
+    """'Posted 5 hours ago', or 'Found 3 days ago' when the employer gives no usable posting date."""
+    known, when = posted_when(j)
+    return f"{'Posted' if known else 'Found'} {_ago(when)}"
+
+
 def _ago(d: str | None) -> str:
-    """'2026-12-04' -> '3 days ago' (relative to today)."""
+    """'2026-12-04' -> '3 days ago'; a full UTC time less than a day old -> '5 hours ago'."""
     if not d:
         return "recently"
+    if "T" in str(d):
+        try:
+            t = datetime.fromisoformat(str(d)).astimezone()
+        except ValueError:
+            return str(d)
+        mins = int((datetime.now(timezone.utc) - t).total_seconds() // 60)
+        if mins < 60:
+            return "just now" if mins < 1 else f"{mins} minute{'s' if mins > 1 else ''} ago"
+        if mins < 24 * 60:
+            return f"{mins // 60} hour{'s' if mins >= 120 else ''} ago"
+        d = t.date().isoformat()                           # the viewer's local day
     try:
         n = (date.today() - date.fromisoformat(str(d)[:10])).days
     except ValueError:
@@ -801,9 +829,11 @@ def _ago(d: str | None) -> str:
     return f"{n // 30} months ago"
 
 
+NO_LIMIT = 1_000_000        # the lists are paged, so every open job must be counted and sorted
+
 SORT_KEYS = {
     "score": lambda r: r.get("score") or 0,
-    "posted": lambda r: r.get("posted_at") or (r.get("first_seen") or "")[:10],
+    "posted": lambda r: posted_when(r)[1],
     "deadline": lambda r: r.get("deadline") or "9999",
     "pay": lambda r: r.get("pay_max") or r.get("pay_min") or 0,
     "company": lambda r: (r.get("company") or "").lower(),

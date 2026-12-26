@@ -273,6 +273,12 @@ applymate notify --digest           # send the digest now
 
 ## 8. Running every 6 hours
 
+**Continuous scanning.** `applymate serve` also scans for new postings for as long as it runs
+(`applymate watch` does the same without the dashboard). Each job system has its own loop: every
+10 minutes for the quick ones, 30 for the rest, or back to back when one pass takes longer. The limit
+of one request per second per host still applies. The job list shows a bar when new jobs arrive.
+Intervals are in `config.yaml → fetch → watch`; `applymate serve --no-scan` turns it off.
+
 **Option A: one machine (simplest).** Fetching, scoring, notifications and snapshots all run
 locally.
 

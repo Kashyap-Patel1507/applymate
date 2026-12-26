@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   term_lengths_json TEXT,
   keywords_json TEXT,
   posted_at TEXT,
+  posted_ts TEXT,                -- exact UTC time, when the source gives one
   deadline TEXT,
   pay_min REAL, pay_max REAL, pay_period TEXT, pay_text TEXT,
   apply_url TEXT,
@@ -177,6 +178,12 @@ class DB:
         self._local = threading.local()
         with self.connect() as c:
             c.executescript(SCHEMA)
+            if "posted_ts" not in {r[1] for r in c.execute("PRAGMA table_info(jobs)")}:   # older database
+                try:
+                    c.execute("ALTER TABLE jobs ADD COLUMN posted_ts TEXT")
+                except sqlite3.OperationalError as e:      # another process added it first
+                    if "duplicate column" not in str(e):
+                        raise
 
     def connect(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)

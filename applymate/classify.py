@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field as dc_field
+from datetime import timedelta
 
 from .models import RawJob
-from .util import contains_phrase, html_to_markdown, norm, parse_date
+from .util import contains_phrase, html_to_markdown, norm, parse_date, parse_timestamp, today
 
 # ----------------------------------------------------------------------------- location
 PROVINCES = {
@@ -616,6 +617,7 @@ class Classified:
     hiring_manager: str | None = None
     description_md: str = ""
     posted_at: str | None = None
+    posted_ts: str | None = None      # exact UTC time, when the source gives one
     deadline: str | None = None
 
 
@@ -672,6 +674,9 @@ def classify(raw: RawJob, fields: dict) -> Classified:
     c.education = detect_education(body)
     c.hiring_manager = detect_hiring_manager(body)
     c.posted_at = parse_date(raw.posted_at)
+    if c.posted_at and c.posted_at > (today() + timedelta(days=1)).isoformat():
+        c.posted_at = None                                 # a future date is not a posting date
+    c.posted_ts = parse_timestamp(raw.posted_at)
     c.deadline = parse_date(raw.deadline)
     if not c.deadline:
         m = re.search(r"(?:closing date|deadline|apply by|applications? (?:will be )?accepted until|posting (?:end|expiry) date)\s*:?\s*([A-Za-z]+\.? \d{1,2},? \d{4}|\d{4}-\d{2}-\d{2}|\d{1,2} [A-Za-z]+ \d{4})", body, re.I)

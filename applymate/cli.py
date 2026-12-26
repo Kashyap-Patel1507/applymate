@@ -604,11 +604,32 @@ def snapshot(app: App, profile_id) -> None:
 
 
 @main.command()
+@click.option("--parent", type=int, hidden=True, help="Stop when this process exits.")
+@pass_app
+def watch(app: App, parent) -> None:
+    """Scan every source continuously, so new postings show up soon after they are published."""
+    import signal
+    from .watch import AlreadyRunning, watch as run
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))   # requests in flight can be dropped safely
+    try:
+        run(app.settings, app.db, parent=parent)
+    except AlreadyRunning as e:
+        raise click.ClickException(str(e))
+    except KeyboardInterrupt:
+        pass
+    sys.stdout.flush()
+    os._exit(0)
+
+
+@main.command()
 @click.option("--host", default=None)
 @click.option("--port", type=int, default=None)
+@click.option("--scan/--no-scan", default=None,
+              help="Also scan for new jobs continuously (default: config fetch.watch.with_dashboard).")
 @pass_app
-def serve(app: App, host, port) -> None:
+def serve(app: App, host, port, scan) -> None:
     """Run the local dashboard (127.0.0.1:8000 by default)."""
+    import subprocess
     import uvicorn
     from .web.app import create_app
     cfg = app.settings["dashboard"]
@@ -621,8 +642,20 @@ def serve(app: App, host, port) -> None:
     click.echo(f"ApplyMate dashboard on http://{host}:{port}")
     # Behind the HTTPS proxy (Caddy) trust X-Forwarded-For/Proto from the proxy only.
     trusted = os.environ.get("APPLYMATE_TRUSTED_PROXIES", "127.0.0.1")
-    uvicorn.run(create_app(app.settings), host=host, port=port, log_level="warning",
-                proxy_headers=True, forwarded_allow_ips=trusted)
+    web = create_app(app.settings)
+    if scan is None:       # on a server the separate worker does the fetching
+        scan = bool(app.settings.get("fetch", "watch", "with_dashboard", default=False)) \
+            and not os.environ.get("APPLYMATE_HOSTED")
+    scanner = None
+    if scan:
+        scanner = subprocess.Popen([sys.executable, "-c", "from applymate.cli import main; main()",
+                                    "watch", "--parent", str(os.getpid())])
+    try:
+        uvicorn.run(web, host=host, port=port, log_level="warning",
+                    proxy_headers=True, forwarded_allow_ips=trusted)
+    finally:
+        if scanner:
+            scanner.terminate()
 
 
 @main.command()

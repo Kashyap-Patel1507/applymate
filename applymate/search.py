@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import asdict, dataclass, field, fields as dc_fields
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from .db import DB
 from .matching import ProfileMatcher
@@ -138,6 +138,20 @@ def _overlay_profile(profile: Profile, p: SearchParams) -> Profile:
     return q
 
 
+# A "posted" date later than the day the job was last seen can't be right.
+POSTED_KNOWN = "(j.posted_at IS NOT NULL AND j.posted_at <= date(substr(j.last_seen,1,10),'+1 day'))"
+
+
+def posted_when(j: dict) -> tuple[bool, str]:
+    """(is it the real posting time?, ISO time or date); falls back to when the job was first seen."""
+    if j.get("posted_ts"):
+        return True, j["posted_ts"]
+    d, seen = j.get("posted_at"), (j.get("last_seen") or "")[:10]
+    if d and (not seen or d <= (date.fromisoformat(seen) + timedelta(days=1)).isoformat()):
+        return True, d
+    return False, j.get("first_seen") or ""
+
+
 def _sql_filter(p: SearchParams) -> tuple[str, list]:
     where, args = ["j.status='open'"], []
     if p.company:
@@ -171,9 +185,12 @@ def _sql_filter(p: SearchParams) -> tuple[str, list]:
     if p.grad_only:
         where.append("(j.grad_eligibility='grad_ok' OR (j.job_type NOT IN ('co-op','internship')))")
     if p.posted_within_days:
-        since = (today() - timedelta(days=p.posted_within_days)).isoformat()
-        where.append("(COALESCE(j.posted_at, substr(j.first_seen,1,10)) >= ?)")
-        args.append(since)
+        days = timedelta(days=p.posted_within_days)
+        cut = (datetime.now(timezone.utc) - days).replace(microsecond=0).isoformat()
+        # exact time if known, else the posting date, else when ApplyMate first saw it
+        where.append(f"CASE WHEN j.posted_ts IS NOT NULL THEN j.posted_ts >= ?"
+                     f" WHEN {POSTED_KNOWN} THEN j.posted_at >= ? ELSE j.first_seen >= ? END")
+        args += [cut, (today() - days).isoformat(), cut]
     if p.deadline_before:
         where.append("(j.deadline IS NOT NULL AND j.deadline <= ?)")
         args.append(p.deadline_before)
@@ -202,7 +219,7 @@ def search(db: DB, settings, profile: Profile | None, params: SearchParams | Non
         if p.location and _loc_kind(p.location)[0] == "city":
             matcher.prefs = [p.location]
     out = []
-    for j in rows[:5000]:
+    for j in rows:
         if p.status and (j.get("app_status") or "new") != p.status:
             continue
         res = matcher.evaluate(j, read_jd(j))
@@ -220,7 +237,7 @@ def search(db: DB, settings, profile: Profile | None, params: SearchParams | Non
 
 
 def _neg_date(r: dict) -> str:
-    d = r.get("posted_at") or (r.get("first_seen") or "")[:10] or "0000-00-00"
+    d = posted_when(r)[1][:10] or "0000-00-00"
     return "".join(chr(255 - ord(c)) for c in d)
 
 

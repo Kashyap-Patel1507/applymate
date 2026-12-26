@@ -3,6 +3,7 @@ lifecycle (closed jobs) -> health report -> per-profile scoring."""
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -22,6 +23,7 @@ from .store import (close_missing, company_key, have_detail, listing_sig, mark_s
 from .util import norm, now_iso
 
 log = get_logger("pipeline")
+_COMPANIES_LOCK = threading.Lock()          # several sources may be fetched at once (watch.py)
 
 
 @dataclass
@@ -98,7 +100,8 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
               workers: int | None = None) -> RunResult:
     http = http or HttpClient.from_settings(settings)
     fields = load_fields(settings)
-    companies = load_companies(settings)
+    with _COMPANIES_LOCK:
+        companies = load_companies(settings)
     profiles = [p for p in list_profiles(settings) if not profile_ids or p.id in profile_ids]
     kw = profile_keywords(profiles, keywords)
     allow_outside = any(p.data.get("allow_outside_canada") for p in profiles)
@@ -204,7 +207,8 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                    updated_job_ids=[i for b in results for i in b.updated_ids])
     record_health(settings, db, rr, dry_run)
     if verified_now and not dry_run:
-        mark_verified(settings, verified_now)
+        with _COMPANIES_LOCK:
+            mark_verified(settings, verified_now)
     db.x("UPDATE runs SET finished_at=?, stats_json=? WHERE id=?",
          (finished, json.dumps(rr.totals()), run_id))
     if not dry_run and not company and not source and settings.get("link_check", "enabled", default=True):

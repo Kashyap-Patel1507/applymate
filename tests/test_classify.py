@@ -134,3 +134,11 @@ def test_work_mode(fields):
     assert classify(raw("Analyst", "This is a hybrid role, 3 days a week in office.", locations=["Toronto, ON"]), fields).work_mode == "hybrid"
     assert classify(raw("Analyst", "", locations=["Remote (Canada)"]), fields).work_mode == "remote"
     assert classify(raw("Analyst", "", locations=["Calgary, AB"]), fields).work_mode == "on-site"
+
+
+def test_parse_timestamp_only_exact_past_times():
+    from applymate.util import parse_timestamp
+    assert parse_timestamp("2026-12-01T10:30:00.123-05:00") == "2026-12-01T15:30:00+00:00"
+    assert parse_timestamp(1764599400000) == "2025-12-01T14:30:00+00:00"
+    for v in (None, "", "2026-12-01", "2026-12-01T00:00:00Z", "2026-12-01T10:30:00", "2999-01-01T10:30:00Z", "Posted Today"):
+        assert parse_timestamp(v) is None

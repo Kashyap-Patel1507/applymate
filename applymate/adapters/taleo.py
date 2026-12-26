@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import html as htmllib
 import re
+from datetime import timedelta
 from urllib.parse import unquote
 
 from ..models import RawJob
+from ..util import parse_date, today
 from .base import Adapter, AdapterError
 from .html_jsonld import posting_from_jsonld
 
@@ -59,7 +61,7 @@ class TaleoAdapter(Adapter):
             yield from self.fetch_legacy(ctx, company, board, html)
             return
         url = f"https://{board['host']}/careersection/rest/jobboard/searchjobs"
-        page = 1
+        page, jobs = 1, []
         while page <= 100:
             body = {"multilineEnabled": False, "sortingSelection": {"sortBySelectionParam": "3",
                     "ascendingSortingOrder": "false"}, "fieldData": {"fields": {"KEYWORD": "",
@@ -76,17 +78,23 @@ class TaleoAdapter(Adapter):
                 title = cols[0] if cols else ""
                 loc = cols[1] if len(cols) > 1 else ""
                 posted = cols[2] if len(cols) > 2 else None
-                yield RawJob(source=self.name, company=company["name"],
+                jobs.append(RawJob(source=self.name, company=company["name"],
                              board_key=self.board_key(company, board), external_id=str(contest),
                              title=str(title).strip(),
                              url=f"https://{board['host']}/careersection/{board['section']}/jobdetail.ftl?job={contest}&lang=en",
                              locations=[str(loc).strip('[]"')] if loc else [], posted_at=posted,
-                             needs_detail=True)
+                             needs_detail=True))
             paging = data.get("pagingData") or {}
             total, size = int(paging.get("totalCount") or 0), int(paging.get("pageSize") or 25)
             if not reqs or page * size >= total:
                 break
             page += 1
+        # Employers choose the columns. If any date is in the future, the third one isn't the posting date.
+        limit = (today() + timedelta(days=1)).isoformat()
+        if any((parse_date(j.posted_at) or "") > limit for j in jobs):
+            for j in jobs:
+                j.posted_at = None
+        yield from jobs
 
     def fetch_detail(self, ctx, job):
         html = ctx.http.get(job.url).text

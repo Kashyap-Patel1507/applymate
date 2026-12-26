@@ -67,7 +67,6 @@
 
 {# a job card in the feed. Clicking it opens the detail drawer (pane_url); full_url is the no-JS fallback. #}
 {% macro job_card(p, j, public=False) %}
-{% set posted = j.posted_at or (j.first_seen or '')[:10] %}
 {% set pane_url = ('/job/' ~ j.id ~ '/pane') if public else ('/p/' ~ p.id ~ '/job/' ~ j.id ~ '/pane') %}
 {% set full_url = ('/job/' ~ j.id) if public else ('/p/' ~ p.id ~ '/job/' ~ j.id) %}
 {% set m = [] if public else (j.matched if j.matched is defined and j.matched is not none else (j.matched_json | fromjson)) %}
@@ -77,7 +76,8 @@
          {% if not public %}data-jobctx data-job="{{ j.id }}" data-profile="{{ p.id }}"{% endif %}>
   <div class="jc-main">
     <div class="jc-top">
-      <span class="pill time">{{ posted | ago | nice }}</span>
+      <span class="pill time">{{ j | posted }}</span>
+      {% set na = applied_count(j.id) %}<span class="pill" title="People using this ApplyMate who applied. Employers don't publish their own totals.">{{ na }} applied on ApplyMate</span>
       {% if j.deadline %}<span class="pill dead">Closes {{ j.deadline }}</span>{% endif %}
       {% if j.flagged %}<span class="pill flagp">⚑ Flagged</span>{% endif %}
       {% if not public and (j.app_status or 'new') != 'new' %}<span class="pill stp">{{ j.app_status | nice }}</span>{% endif %}
