@@ -1,3 +1,4 @@
+import os
 import yaml
 
 from applymate.pipeline import run_fetch
@@ -45,3 +46,25 @@ def test_recheck_locations_closes_california_jobs_for_good(settings, db):
     assert (status("Engineer"), status("Analyst")) == ("closed", "open")
     run_fetch(settings, db, http)
     assert (status("Engineer"), status("Analyst")) == ("closed", "open")
+
+
+def test_boards_read_longest_ago_come_first(settings, db):
+    from applymate.pipeline import oldest_first
+    B = [({"name": n, "key": n.lower()}, {"ats": "lever", "token": n.lower()}) for n in ("Aa", "Bb", "Cc")]
+    run = db.x("INSERT INTO runs (started_at, finished_at) VALUES ('2026-12-01','2026-12-02')").lastrowid
+    db.x("INSERT INTO health (run_id, source, company, board, status) VALUES (?,?,?,?,?)", (run, "lever", "Aa", "aa", "ok"))
+    db.x("INSERT INTO health (run_id, source, company, board, status) VALUES (?,?,?,?,?)", (run, "lever", "Bb", "bb", "blocked"))
+    assert [c["name"] for c, _ in oldest_first(db, B)] == ["Bb", "Cc", "Aa"]
+
+
+def test_closed_jobs_do_not_force_a_full_rescore(settings, db, fields, profile):
+    from applymate.pipeline import score_profile
+    from test_matching import job_row
+    a, _ = job_row(db, settings, fields, "Data Analyst", "## Requirements\n- SQL", company="One")
+    job_row(db, settings, fields, "Data Analyst II", "## Requirements\n- SQL", company="Two")
+    assert score_profile(settings, db, profile) == 2
+    for f in ("profile.yaml", "master_resume.yaml"):
+        os.utime(profile.path(f), (1_700_000_000, 1_700_000_000))
+    db.x("UPDATE jobs SET status='closed' WHERE id=?", (a["id"],))
+    db.x("UPDATE profile_jobs SET computed_at='2020-01-01T00:00:00+00:00' WHERE job_id=?", (a["id"],))
+    assert score_profile(settings, db, profile) == 0

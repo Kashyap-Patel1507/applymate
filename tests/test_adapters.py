@@ -333,3 +333,44 @@ def test_taleo_future_dates_are_not_posting_dates(settings):  # some employers s
             c, CO, {"ats": "taleo", "host": "x.taleo.net", "section": "2", "portal": "1"})]
     assert posted(day(-3), day(30)) == [None, None]
     assert posted(day(-3), day(-1)) == [day(-3), day(-1)]
+
+
+SF_JOB = """<html><head><title>Customer Service Agent Job Details | CityofOttawa</title></head><body>Cookies! Menu
+<h1><span lang="en-GB" itemprop="title" class="x">Customer Service Agent </span></h1>
+<span itemprop="jobLocation" itemscope><meta itemprop="addressLocality" content="Ottawa, ON"><meta itemprop="addressRegion" content="ON">
+<meta itemprop="addressCountry" content="CA"></span><meta itemprop="datePosted" content="Sat Dec 12 02:00:00 UTC 2026">
+<meta itemprop="validThrough" content="Fri Jan 01 05:00:00 UTC 2027">
+<div><span class="jobdescription"><p>""" + "Answer residents' questions about city services. " * 8 + """</p></span></div></body></html>"""
+
+
+def test_successfactors_reads_location_from_page_markup(settings, fields):
+    from applymate.adapters.successfactors import location_from
+    a = get_adapter("successfactors")
+    c = ctx(settings, {"/search/": '<a href="/city-jobs/job/Ottawa-Agent/1291362047/">x</a>', "/job/": SF_JOB})
+    j = a.fetch_detail(c, next(iter(a.fetch(c, CO, {"ats": "successfactors", "host": "jobs.x.ca"}))))
+    assert (j.title, j.locations, j.posted_at, j.deadline) == ("Customer Service Agent", ["Ottawa, ON, Canada"], "2026-12-12", "2027-01-01")
+    assert classify(j, fields).canada and "Cookies" not in j.description_html
+    assert not classify(type(j)(**{**j.__dict__, "locations": [location_from({"addressLocality": "San Jose", "addressRegion": "CA", "addressCountry": "US"})], "country": "US"}), fields).canada
+
+
+def test_successfactors_newer_layout(settings, fields):
+    from applymate.adapters.successfactors import printed_locations
+    span = '<span lang="en-US" class="rtltextaligneligible">%s<br/> </span>'
+    assert printed_locations(span % "Dorval, QC, CAN, H4S 1Y9") == ["Dorval, QC, Canada"]
+    assert printed_locations(span % "McCook, NE, USA, 69001") == ["McCook, NE, USA"]
+    assert printed_locations(span % "We build planes, trains, and more") == []
+    page = ('<title>Intern Job Details | B</title><body>Menu <div class="joblayouttoken x">' + span % "Dorval, QC, CAN, H4S 1Y9"
+            + "Build aircraft. " * 20 + '</div><div id="footer">Cookies</div></body>')
+    c = ctx(settings, {"/search/": '<a href="/job/Dorval-Intern/77/">x</a>', "/job/": page})
+    a = get_adapter("successfactors")
+    j = a.fetch_detail(c, next(iter(a.fetch(c, CO, {"ats": "successfactors", "host": "jobs.x.ca"}))))
+    assert classify(j, fields).canada and "Build aircraft" in j.description_html
+    assert "Menu" not in j.description_html and "Cookies" not in j.description_html
+
+
+def test_successfactors_falls_back_to_the_sitemap(settings):
+    a = get_adapter("successfactors")
+    c = ctx(settings, {"/search/": "<html>list is drawn by a script</html>",
+                       "/sitemap.xml": "<urlset><url><loc>https://jobs.x.ca/job/Dorval-Welder/123/</loc></url><url><loc>https://jobs.x.ca/about/</loc></url></urlset>"})
+    jobs = list(a.fetch(c, CO, {"ats": "successfactors", "host": "jobs.x.ca"}))
+    assert [(j.external_id, j.needs_detail) for j in jobs] == [("123", True)]

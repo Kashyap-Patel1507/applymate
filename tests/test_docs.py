@@ -4,9 +4,10 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader
 
-from applymate.docs.builder import apply_llm, build_resume, load_target, tailor_job
+from applymate.docs.builder import TailorError, build_resume, kit_info, load_target, tailor_job
+from applymate.docs import kit, llm
 from applymate.docs.honesty import Facts, check_bullet, clean_sentences, unsupported
-from applymate.docs.resume_model import fmt_date
+from applymate.docs.resume_model import fmt_date, make_headline
 from applymate.pipeline import score_profile
 from test_matching import job_row
 
@@ -20,9 +21,9 @@ def _job(db, settings, fields, title="Data Analyst Co-op (May 2027)", body=JD + 
     return j["id"]
 
 
-def test_dates_mmm_yyyy():
-    assert fmt_date("2025-05") == "May 2025" and fmt_date("September 2024") == "Sep 2024"
-    assert fmt_date("present") == "Present" and fmt_date("09/2023") == "Sep 2023"
+def test_dates_mm_yyyy():
+    assert fmt_date("2025-05") == "05/2025" and fmt_date("September 2024") == "09/2024"
+    assert fmt_date("present") == "Present" and fmt_date("9/2023") == "09/2023" and fmt_date(None) == ""
 
 
 def test_honesty_detects_invented_claims(profile):
@@ -44,21 +45,96 @@ def test_bullet_rewrite_may_not_add_numbers_or_skills(profile):
     assert not check_bullet(orig + " using Snowflake", orig, facts, ["Snowflake"])
 
 
-def test_llm_output_is_filtered(settings, db, fields, profile):
+def _checker(settings, db, fields, profile):
     t = load_target(settings, db, profile, _job(db, settings, fields))
-    doc = build_resume(profile.master_resume(), t, "professional")
-    facts = Facts(profile.master_resume())
-    first = next(b for _, _, b in doc.all_bullets())
-    plan = {"headline": "Data Analyst | Snowflake expert", "summary": "Analyst skilled in SQL. Certified CPA.",
-            "skills_order": [], "projects": [], "gaps": ["Snowflake", "dbt"],
-            "bullets": [{"id": first.id, "text": first.original + " using dbt, improving speed by 80%"}],
-            "cover_letter": ["I am applying to Acme Bank as a Data Analyst Co-op. I have 10 years of Snowflake experience."]}
-    paras, rejected = apply_llm(doc, t, plan, facts)
-    assert "Snowflake" not in doc.headline
-    assert "CPA" not in doc.summary and "SQL" in doc.summary
-    assert first.text == first.original
-    assert paras == ["I am applying to Acme Bank as a Data Analyst Co-op."]
-    assert rejected
+    m = profile.master_resume()
+    return kit.Checker(m, Facts(m), [k.term for k in t.keywords], t.jd_md, [t.title, t.company])
+
+
+def test_claude_lines_are_checked_against_their_own_entry(settings, db, fields, profile):
+    ck = _checker(settings, db, fields, profile)
+    e = ck.entry("e0")
+    assert ck.entry("e9") is None and ck.entry("x") is None
+    assert ck.bullet("Gave 40 branch managers clear reporting with 12 Power BI dashboards", e) is None
+    assert "number" in ck.bullet("Cut costs by 45% with SQL reports", e)
+    assert "Snowflake" in ck.bullet("Built Snowflake pipelines", e)
+    assert "Tableau" in ck.bullet("Built Tableau dashboards for branch managers", e)     # a real skill, but not from this job
+    assert "relocation" in ck.bullet("Ready to relocate for SQL work", e)
+    # the employer's needs may be described; claiming them may not
+    assert ck.sentence("Acme Bank builds on Snowflake.") is None
+    assert "Snowflake" in ck.sentence("I have used Snowflake for years.")
+
+
+def test_personal_rules():
+    m = {"experience": [{"title": "Analyst", "company": "New Co", "bullets": ["a"]}, {"title": "ML Intern", "company": "Beta Labs Inc"},
+                        {"title": "Data Entry Clerk", "company": "X"}],
+         "projects": [{"name": "TASK_1", "tech": ["Python"], "bullets": ["Predicted prices"]}, {"name": "moss"}, {"name": "Mosses of Ontario"}]}
+    out = kit.apply_rules(m, {"never_include": ["data entry", "moss"], "under_experience": {"TASK": "Beta Labs"},
+                              "experience_order": ["Beta Labs"]})
+    assert [e["company"] for e in out["experience"]] == ["New Co", "Beta Labs Inc"]
+    assert out["experience"][1]["evidence"][0]["name"] == "TASK_1" and [e["rank"] for e in out["experience"]] == [1, 0]
+    assert [p["name"] for p in out["projects"]] == ["Mosses of Ontario"] and len(m["projects"]) == 3
+    assert kit.apply_rules(m, None)["projects"] == m["projects"]
+    assert kit.apply_rules(m, {"leave_out_sections": ["projects", "contact"]})["projects"] == []
+
+
+def test_claude_draft_is_corrected_once_then_used(settings, db, fields, profile, monkeypatch):
+    jid = _job(db, settings, fields)
+    good = ["Gave 40 branch managers clear reporting by building 12 Power BI dashboards",
+            "Saved 6 hours a month by automating SQL reports", "Prepared member data in Excel for a 3-branch pilot",
+            "Supported branch managers with Power BI and SQL reporting"]
+    letter = ["I am applying to Acme Bank. " + "I enjoy careful analysis work. " * 14] + ["I enjoy clear reporting work. " * 16] * 3
+    plan = {"skills": [{"group": "Technical", "items": ["SQL", "Power BI", "Snowflake"]}], "projects": [], "gaps": ["dbt: read the docs"],
+            "experience": [{"id": "e0", "bullets": ["Raised revenue by 80% with SQL", *good]}, {"id": "e1", "bullets": good[:1]}],
+            "cover_letter": letter}
+    asked = []
+
+    def fake(system, user, *a, **k):
+        asked.append(user)
+        return plan
+    monkeypatch.setattr(llm, "backend", lambda s=None: "api")
+    monkeypatch.setattr(llm, "call_claude", fake)
+    res = tailor_job(settings, db, profile, jid)
+    text = "\n".join(p.extract_text() for p in PdfReader(res["resume_path"]).pages)
+    assert len(asked) == 2 and "number not in this entry: 80" in asked[1] and res["method"] == "claude"
+    assert "jordan@example.com" not in asked[0]
+    assert "Gave 40 branch managers" in text and "80%" not in text and "Snowflake" not in text
+    assert kit_info(res["folder"])["gaps"] == ["dbt: read the docs"]
+
+
+def test_kit_files(settings, db, fields, profile):
+    from docx import Document
+    from applymate.config import dump_yaml
+    m = profile.master_resume()
+    m["projects"] = [{"name": f"Project {c}", "date": "Jan 2025", "tech": ["Python"],
+                      "bullets": [f"Built the {c} {w} service in Python and SQL for students who compare many options every single day"
+                                  for w in ("import", "search", "report")]} for c in ("alpha", "beta", "gamma", "delta")]
+    m["experience"][0]["bullets"] += [f"Documented {w} data checks in Excel so that branch staff could repeat them" for w in ("member", "loan", "card")]
+    dump_yaml(m, profile.path("master_resume.yaml"))
+    res = tailor_job(settings, db, profile, _job(db, settings, fields, body=JD + "\nUpload one PDF."), use_llm=False)
+    f = kit_info(res["folder"])["files"]
+    pages = lambda k: len(PdfReader(f[k]).pages)
+    assert (pages("resume"), pages("resume2"), pages("cover"), pages("combined")) == (1, 2, 1, 2) and res["parse_ok"]
+    for k in ("resume_docx", "resume2_docx", "cover_docx"):
+        d = Document(str(f[k]))
+        assert not d.tables and "Jordan Lee" in d.paragraphs[0].text
+        assert not any(p.text for s in d.sections for p in (*s.header.paragraphs, *s.footer.paragraphs))
+    info = kit_info(res["folder"])
+    job = info["jobs"][0]
+    assert (job["title"], job["company"], job["from"], job["to"]) == ("Data Analyst Co-op", "WFCU Credit Union", "05/2024", "08/2024")
+    assert len(job["bullets"].splitlines()) >= 4 and "Python" in info["skills"]
+    assert "CPA designation is an asset" in f["jd"].read_text() and "```\nWFCU Credit Union\n```" in f["form"].read_text()
+
+
+def test_linkedin_is_required(settings, db, fields, profile):
+    from applymate.config import dump_yaml
+    assert kit.linkedin_link("https://www.linkedin.com/in/sam-lee/?x=1") == "linkedin.com/in/sam-lee"
+    assert not kit.linkedin_link("linkedin.com/company/x") and not kit.linkedin_link("javascript:linkedin.com/in/x")
+    m = profile.master_resume()
+    m["contact"]["linkedin"] = ""
+    dump_yaml(m, profile.path("master_resume.yaml"))
+    with pytest.raises(TailorError, match="LinkedIn"):
+        tailor_job(settings, db, profile, _job(db, settings, fields), use_llm=False)
 
 
 def test_tailor_end_to_end_rule_based(settings, db, fields, profile):
@@ -66,7 +142,7 @@ def test_tailor_end_to_end_rule_based(settings, db, fields, profile):
     score_profile(settings, db, profile)
     res = tailor_job(settings, db, profile, jid, use_llm=False)
     resume, cover, notes = Path(res["resume_path"]), Path(res["cover_path"]), Path(res["notes_path"])
-    assert resume.name == "Jordan_Lee_Resume_Acme_Bank.pdf" and cover.name == "Jordan_Lee_CoverLetter_Acme_Bank.pdf"
+    assert resume.name == "Jordan_Lee_Resume_Acme_Bank_1pg.pdf" and cover.name == "Jordan_Lee_CoverLetter_Acme_Bank.pdf"
     assert resume.parent.parent.name == "Acme Bank" and resume.parent.name.endswith(f"_{jid}")
     assert str(resume).startswith(str(profile.applications_dir))
     # selectable text, contact details from master_resume, 1 page for a co-op
@@ -74,7 +150,8 @@ def test_tailor_end_to_end_rule_based(settings, db, fields, profile):
     text = "\n".join(p.extract_text() for p in r.pages)
     assert len(r.pages) == 1 and "Jordan Lee" in text and "jordan@example.com" in text
     assert "Snowflake" not in text and "dbt" not in text and "CPA" not in text   # honesty
-    assert text.index("SKILLS") < text.index("EDUCATION") < text.index("EXPERIENCE")  # student layout
+    assert text.index("SKILLS") < text.index("EDUCATION") < text.index("EXPERIENCE") < text.index("PROJECTS")
+    assert "SUMMARY" not in text and "Data Analyst Co-op, WFCU Credit Union, Windsor, ON, 05/2024 - 08/2024" in text
     assert res["parse_ok"] and res["coverage"] >= res["before_coverage"]
     ctext = "\n".join(p.extract_text() for p in PdfReader(str(cover)).pages)
     assert "Data Analyst Co-op (May 2027, 4 months)" in ctext and "Acme Bank" in ctext
@@ -94,7 +171,7 @@ def test_experienced_layout_two_pages_max(settings, db, fields, profile):
     res = tailor_job(settings, db, profile, jid, use_llm=False)
     r = PdfReader(res["resume_path"])
     text = "\n".join(p.extract_text() for p in r.pages)
-    assert len(r.pages) <= 2 and text.index("EXPERIENCE") < text.index("SKILLS")
+    assert len(r.pages) <= 2 and text.index("SKILLS") < text.index("EXPERIENCE")
 
 
 def test_resume_upload_parse(settings, tmp_path):
@@ -143,3 +220,105 @@ def test_field_layouts(settings, db, fields, example, title, body, order, must_h
     for line in text.splitlines():               # no licence/cert listed twice
         if line.startswith("• ") and "(" in line:
             assert text.count(line) == 1, line
+
+
+def test_audit_accepts_numbers_from_a_job_title_wrapped_in_the_pdf(settings, db, fields, profile):
+    title = ("2027 Summer Student Opportunities Technology & Operations - "
+             "Machine Learning Software Engineer, 4-8 Months")
+    res = tailor_job(settings, db, profile, _job(db, settings, fields, title), use_llm=False)
+    assert Path(res["cover_path"]).exists()
+
+
+def test_exempt_phrase_matches_across_line_breaks_only_as_a_whole(profile):
+    facts = Facts(profile.master_resume())
+    ex = ["Software Engineer, 4-8 Months"]
+    assert unsupported("Re: Software\nEngineer, 4-\n8 Months", facts, [], ex) == []
+    assert "number:8" in unsupported("I have 8 years of experience.", facts, [], ex)
+    assert "Snowflake" in unsupported("I know Snowflake.", facts, ["Snowflake"], ["Snowflake Developer"])
+
+
+def test_headline_never_claims_a_licence_or_skill_from_the_job_title(settings, db, fields, profile):
+    from applymate.docs.resume_model import core_title
+    assert core_title("2027 Student Opportunities RBC Borealis - Software Developer, 4-8 Months") == "Software Developer"
+    t = load_target(settings, db, profile, _job(db, settings, fields, "Registered Nurse (RN)"))
+    assert "Nurse" not in make_headline(profile.master_resume(), t)
+
+
+RESUME_TEXT = """SAM LEE
+github.com/samlee   |  linkedin.com/in/samlee  |   sam@example.com   |   (519) 555-0101
+Technical Skills
+●  Languages:  Python, SQL,  C++
+●  Web, Mobile & Backend:  Flask, HTML/CSS, Kotlin Multiplatform
+(KMP), Android Development
+
+Education
+Master of Applied Computing  May 2026 - Present
+University of Windsor • Windsor, ON, Canada
+●  GPA: 3.5 / 4.0
+
+Experience
+Machine Learning Intern  Sep 2024
+Acme Labs • Online
+●  Built and shipped 4 predictive systems with Python, owning the full
+pipeline from data to validation
+●  Improved quality by up to 15% per model
+Data Clerk  Jan 2023 - Apr 2023
+Beta Corp • Windsor, ON
+●  Cleaned sales data with SQL
+
+Projects
+Forecast App (Web)  Feb 2024  - May 2024
+●  Built a Flask app for stock forecasts
+
+Certifications
+●  Cisco  - Data Science Fundamentals
+
+Extracurricular Activities
+●  Event Lead:  Organised  campus programs
+"""
+
+
+def test_resume_text_becomes_structured_sections(settings):
+    from applymate.docs.resume_parse import parse_resume_text
+    out = parse_resume_text(RESUME_TEXT, settings)
+    m = out["master_resume"]
+    assert m["skills"]["Languages"] == ["Python", "SQL", "C++"]
+    assert m["skills"]["Web, Mobile & Backend"] == ["Flask", "HTML/CSS", "Kotlin Multiplatform (KMP)", "Android Development"]
+    ml, clerk = m["experience"]
+    assert (ml["title"], ml["company"], ml["date"], ml["type"]) == ("Machine Learning Intern", "Acme Labs", "Sep 2024", "internship")
+    assert ml["bullets"][0].endswith("owning the full pipeline from data to validation") and len(ml["bullets"]) == 2
+    assert (clerk["title"], clerk["company"], clerk["end"]) == ("Data Clerk", "Beta Corp", "Apr 2023")
+    assert m["education"][0]["school"] == "University of Windsor" and m["education"][0]["gpa"] == "3.5 / 4.0"
+    assert m["projects"][0]["name"] == "Forecast App (Web)" and m["projects"][0]["end"] == "May 2024"
+    assert m["licences_certifications"] == [{"name": "Cisco - Data Science Fundamentals"}]
+    assert m["volunteer"][0]["title"] == "Event Lead"
+    assert {"HTML", "CSS", "KMP"} <= set(out["profile"]["skills"]) and "SAM" not in out["profile"]["skills"]
+    assert out["profile"]["target_titles"] == ["Machine Learning Intern", "Data Clerk"]
+
+
+def test_imported_resume_builds_a_full_student_resume(settings, db, fields):
+    from applymate.docs.resume_parse import parse_resume_text
+    from applymate.profiles import create_profile
+    out = parse_resume_text(RESUME_TEXT, settings)
+    p = create_profile(settings, "Sam Lee", "samlee", data=out["profile"], master_resume=out["master_resume"])
+    res = tailor_job(settings, db, p, _job(db, settings, fields), use_llm=False)
+    pages = PdfReader(res["resume_path"]).pages
+    text = "\n".join(x.extract_text() for x in pages)
+    heads = ["SKILLS", "EDUCATION", "EXPERIENCE", "PROJECTS", "CERTIFICATIONS"]
+    assert len(pages) == 1 and [text.index(h) for h in heads] == sorted(text.index(h) for h in heads)
+    assert "02/2024 - 05/2024" in text and "Extracurricular Activities".upper() in text
+    assert "Acme Labs" in PdfReader(res["cover_path"]).pages[0].extract_text()
+
+
+def test_headline_never_claims_a_rank_not_held(settings, db, fields, profile):
+    t = load_target(settings, db, profile, _job(db, settings, fields, "Director of Widgets"))
+    assert "Director" not in make_headline(profile.master_resume(), t)
+
+
+def test_fitting_the_page_keeps_a_bullet_for_every_job(profile, settings, db, fields):
+    from applymate.docs.resume_model import drop_lowest
+    t = load_target(settings, db, profile, _job(db, settings, fields))
+    doc = build_resume(profile.master_resume(), t, "professional")
+    while doc.items["projects"] or doc.items["volunteer"]:
+        assert all(it.bullets for it in doc.items["experience"])
+        assert drop_lowest(doc)

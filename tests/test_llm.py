@@ -39,8 +39,7 @@ def install(monkeypatch, resp):
 
 
 def test_request_shape(monkeypatch):
-    plan = {"headline": "h", "summary": "s", "skills_order": [], "bullets": [], "projects": [],
-            "cover_letter": [], "gaps": []}
+    plan = {"skills": [], "experience": [], "projects": [], "cover_letter": [], "gaps": []}
     fm = install(monkeypatch, SimpleNamespace(stop_reason="end_turn",
                                               content=[SimpleNamespace(type="text", text=json.dumps(plan))]))
     assert llm.call_claude("sys", "user", "claude-opus-5-5", "medium") == plan
@@ -67,11 +66,37 @@ def test_no_key_means_rule_based(monkeypatch):
         llm.call_claude("s", "u")
 
 
+def test_claude_code_is_only_for_a_private_install(settings, monkeypatch):
+    monkeypatch.delenv("APPLYMATE_NO_CLAUDE_CODE")
+    monkeypatch.setattr(llm.shutil, "which", lambda _: "/bin/claude")
+    settings.raw["tailoring"]["claude_code"] = True
+    assert llm.backend(settings) == "claude-code"
+    settings.raw["dashboard"]["require_login"] = True
+    assert llm.backend(settings) is None
+
+
+def test_claude_code_runs_without_tools_and_fails_cleanly(settings, monkeypatch):
+    monkeypatch.setattr(llm, "backend", lambda s=None: "claude-code")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    seen, reply = {}, {"structured_output": {"gaps": []}}
+
+    def run(cmd, **kw):
+        seen.update(cmd=cmd, **kw)
+        return SimpleNamespace(stdout=json.dumps(reply), stderr="", returncode=0)
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.call_claude("sys", "posting text", settings=settings) == {"gaps": []}
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--tools") + 1] == "" and "--strict-mcp-config" in cmd and cmd[cmd.index("--setting-sources") + 1] == ""
+    assert seen["input"] == "posting text" and "posting text" not in cmd and "CLAUDECODE" not in seen["env"]
+    reply = {"is_error": True, "result": "Please log in"}
+    with pytest.raises(llm.LLMUnavailable, match="log in"):
+        llm.call_claude("sys", "u", settings=settings)
+
+
 def test_prompts_render(settings, profile):
-    sys_, user = llm.build_prompt(settings.prompts_dir, company="Acme", title="Analyst", job_type="co-op",
-                                  term=" — term: 2027-05", term_hint=" and term", location="Windsor",
-                                  hiring_manager=None, layout="student", page_limit="1 page", keywords="- SQL",
-                                  have="SQL", missing="dbt", jd="SQL", master=llm.master_with_ids(profile.master_resume()),
+    sys_, user = llm.build_prompt(settings.prompts_dir, company="Acme", title="Analyst", req_id="R1", job_type="co-op",
+                                  location="Windsor", hiring_manager=None, keywords="- SQL", have="SQL", missing="dbt",
+                                  rules="Never mention {moss}", jd="SQL", master=llm.master_with_ids(profile.master_resume()),
                                   voice="", extra="")
-    assert "STRICT HONESTY RULE" in sys_ and "[e0.0]" in user and "(none)" in user
+    assert "TRUTH RULES" in sys_ and "[e0.0]" in user and "(none)" in user and "{moss}" in user
     assert "jordan@example.com" not in user          # contact details are not sent to the model

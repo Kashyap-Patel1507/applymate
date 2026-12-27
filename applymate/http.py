@@ -66,6 +66,11 @@ SHARED_DOMAINS = ("myworkdayjobs.com", "myworkdaysite.com", "icims.com", "taleo.
                   "dayforcehcm.com", "bamboohr.com", "eightfold.ai")
 
 
+# Providers that ask for a slower pace than the usual one request per second (seconds between requests).
+SLOWER = {"myworkdayjobs.com": 2.0, "myworkdaysite.com": 2.0}
+COOL_FIRST, COOL_MAX = 300, 3600      # after "too many requests": leave the provider alone for 5 minutes, up to 1 hour
+
+
 def rate_key(host: str) -> str:
     h = host.lower().split(":")[0]
     for d in SHARED_DOMAINS:
@@ -104,6 +109,7 @@ class HttpClient:
         self._host_locks: dict[str, threading.Lock] = {}
         self._host_last: dict[str, float] = {}
         self._robots: dict[str, tuple[float, RobotFileParser | None, str]] = {}
+        self._cooling: dict[str, tuple[float, float]] = {}      # provider -> (until, length of the pause)
         self._global = threading.Lock()
         self._cache_path = cache_path
         self._cache_lock = threading.Lock()
@@ -130,10 +136,22 @@ class HttpClient:
 
     def _wait_turn(self, host: str, extra: float = 0.0) -> None:
         last = self._host_last.get(host, 0.0)
-        wait = self.min_interval + extra - (time.monotonic() - last)
+        pace = max(self.min_interval, SLOWER.get(host, 0.0)) if self.min_interval else 0.0
+        wait = pace + extra - (time.monotonic() - last)
         if wait > 0:
             self._sleep(wait)
         self._host_last[host] = time.monotonic()
+
+    def cooling(self, host: str) -> float:
+        """Seconds this provider should still be left alone after telling us to slow down."""
+        return max(0.0, self._cooling.get(rate_key(host), (0.0, 0.0))[0] - time.monotonic())
+
+    def _cool(self, host: str) -> None:
+        """A pause for a provider shared by many employers: each "too many requests" doubles it."""
+        if host in SHARED_DOMAINS and not self.cooling(host):
+            pause = min(COOL_MAX, self._cooling.get(host, (0.0, COOL_FIRST / 2))[1] * 2)
+            self._cooling[host] = (time.monotonic() + pause, pause)
+            log.info("cooling down", extra={"data": {"host": host, "seconds": pause}})
 
     # ------------------------------------------------------------------ robots.txt
     def robots_status(self, url: str) -> tuple[bool, str]:
@@ -144,6 +162,8 @@ class HttpClient:
         base = f"{parts.scheme}://{parts.netloc}"
         cached = self._robots.get(base)
         ttl = self.robots_ttl if cached and (cached[1] is not None or cached[2].startswith("allow")) else 900
+        if cached and "HTTP 429" in cached[2]:
+            ttl = 60                             # the pause below decides when to ask again
         if not cached or time.time() - cached[0] > ttl:
             rp, note = self._load_robots(base)
             cached = (time.time(), rp, note)
@@ -172,6 +192,8 @@ class HttpClient:
                 break
         if r.status_code in (401, 403, 404, 410) or (400 <= r.status_code < 500 and r.status_code != 429):
             return None, f"allow (robots.txt HTTP {r.status_code})"
+        if r.status_code == 429:
+            self._cool(host)
         if r.status_code == 429 or r.status_code >= 500:
             return None, f"robots.txt HTTP {r.status_code}; treated as disallow for now"
         body = r.text
@@ -203,11 +225,13 @@ class HttpClient:
     def request(self, method: str, url: str, *, params: dict | None = None,
                 json_body: Any = None, data: Any = None, headers: dict | None = None,
                 conditional: bool = False, check_robots: bool = True) -> Response:
+        host = rate_key(urlsplit(url).netloc)
+        if self.cooling(host):
+            raise Blocked(f"{url}: {host} asked us to slow down; trying again later", 429)
         if check_robots:
             ok, why = self.robots_status(url)
             if not ok:
                 raise RobotsDisallowed(f"{url}: {why}")
-        host = rate_key(urlsplit(url).netloc)
         hdrs = {"Accept": "application/json, text/html;q=0.9, */*;q=0.5"}
         hdrs.update(headers or {})
         cache_key = None
@@ -238,6 +262,8 @@ class HttpClient:
                     return Response(url, 200, cached[2], dict(r.headers), from_cache=True,
                                     not_modified=True)
                 if r.status_code < 400:
+                    if host in self._cooling and not self.cooling(host):
+                        self._cooling[host] = (0.0, max(COOL_FIRST / 2, self._cooling[host][1] / 2))   # recovering
                     if looks_like_challenge(r.text) and "json" not in r.headers.get("content-type", ""):
                         raise Blocked(f"{url}: bot challenge page returned; skipping", r.status_code)
                     if cache_key:
@@ -250,6 +276,7 @@ class HttpClient:
                     if ra is not None and ra > self.max_retry_after:
                         raise FetchError(f"{url}: Retry-After {ra:.0f}s exceeds limit", r.status_code)
                     if r.status_code == 429 and ra is None and looks_like_challenge(r.text):
+                        self._cool(host)
                         raise Blocked(f"{url}: HTTP 429 with captcha/bot challenge; not bypassing",
                                       429)
                     extra_wait = ra if ra is not None else self._backoff(attempt)
@@ -259,6 +286,8 @@ class HttpClient:
                 extra_wait = self._backoff(attempt)
             attempt += 1
             if attempt > self.max_retries:
+                if r is not None and r.status_code == 429:
+                    self._cool(host)
                 raise FetchError(f"{url}: giving up after {attempt} attempts ({last_err})",
                                  getattr(r, "status_code", None))
             log.info("retrying", extra={"data": {"url": url, "attempt": attempt,

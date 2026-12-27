@@ -2,8 +2,8 @@
 
 Extracts (rule-based, no guessing): name, email, phone, city, LinkedIn/GitHub, skills (from the
 skill vocabulary), job titles (from fields.yaml title phrases), licences/certifications, likely
-field(s), and section text. The resulting master_resume.yaml keeps the raw text under
-`imported_text` so the person can move facts into structured sections; nothing is invented.
+field(s), and the sections themselves (see resume_sections.py): grouped skills, jobs, education,
+projects, certifications and activities. The raw text is kept under `imported_text`; nothing is invented.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from ..config import Settings, load_fields
 from ..keywords import BUILTIN_TERMS, MULTI, tool_tokens
 from ..profiles import MASTER_RESUME_TEMPLATE
 from ..util import contains_phrase, norm
+from .resume_sections import parse_sections, skill_names
 
 EMAIL_RX = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE_RX = re.compile(r"(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}")
@@ -71,6 +72,11 @@ def parse_resume_text(text: str, settings: Settings) -> dict:
                 if len(ln) < 70 and contains_phrase(norm(ln), phrase) and ln not in titles:
                     titles.append(ln)
     titles = titles[:8]
+    found = parse_sections(text)
+    if found.get("experience"):  # real job titles beat lines that merely contain a role word
+        titles = list(dict.fromkeys(e["title"] for e in found["experience"]))[:8]
+    if found.get("skills"):
+        spelled = skill_names(found["skills"])
     licences = sorted(canonical_credentials([text]))
     field, scores = classify_field(" ".join(titles), text, fields)
     fields_out = [f for f in scores][:3] or ([field] if field != "other" else [])
@@ -86,6 +92,7 @@ def parse_resume_text(text: str, settings: Settings) -> dict:
               "summary": sections.get("summary") or sections.get("profile") or "",
               "skills": {"Skills": list(dict.fromkeys(spelled))[:60]},
               "licences_certifications": [{"name": l} for l in licences],
+              **found,
               "imported_text": text[:20000]}
     return {"profile": profile, "master_resume": master, "sections": sections}
 

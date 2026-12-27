@@ -14,7 +14,9 @@
   .contact { margin: 0 0 6pt 0; }
   h2 { font-size: 11.5pt; text-transform: uppercase; letter-spacing: .3pt; margin: 9pt 0 3pt 0;
        padding-bottom: 1pt; border-bottom: 0.75pt solid #000; font-weight: bold; }
-  .item { margin: 0 0 5pt 0; page-break-inside: avoid; }
+  h2, .item-head, .item-sub { page-break-after: avoid; }
+  li, .skills p { page-break-inside: avoid; }
+  .item { margin: 0 0 5pt 0; }
   .item-head { font-weight: bold; margin: 0; }
   .item-sub { margin: 0; }
   /* bullets are real text characters (list markers extract out of order in some parsers) */
@@ -27,7 +29,7 @@
 <body>
 <h1>{{ contact.name }}</h1>
 {% if headline %}<p class="headline">{{ headline }}</p>{% endif %}
-<p class="contact">{{ contact_line }}</p>
+<p class="contact">{% for p in contact_line.split(" | ") %}<span style="white-space:nowrap">{{ p }}</span>{% if not loop.last %} | {% endif %}{% endfor %}</p>
 {% for section in sections %}
 <h2>{{ section.heading }}</h2>
 {% if section.kind == "summary" %}
@@ -41,7 +43,7 @@
 {% else %}
 {% for it in section.entries %}
 <div class="item">
-  <p class="item-head">{{ it.head }}{% if it.dates %} | {{ it.dates }}{% endif %}</p>
+  <p class="item-head">{{ it.line }}</p>
   {% if it.sub %}<p class="item-sub">{{ it.sub }}</p>{% endif %}
   {% if it.bullets %}<ul>{% for b in it.bullets %}<li>&bull; {{ b }}</li>{% endfor %}</ul>{% endif %}
 </div>

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% set active = 'connections' %}
+{% set kinds = {'projects': 'Projects', 'experience': 'Experience', 'education': 'Education', 'volunteer': 'Activities', 'skills': 'Skills', 'certifications': 'Certifications', 'awards': 'Awards', 'languages': 'Languages', 'contact': 'Contact details'} %}
+{% block title %}Connected accounts · ApplyMate{% endblock %}
+{% block body %}
+<h1>Connected accounts</h1>
+<p class="muted">Add your accounts, tick what belongs on your resume, and ApplyMate picks the best of it for each job. Nothing is added until you say so.</p>
+{% if added > 0 %}<p class="welcome">Added {{ added }} item{{ '' if added == 1 else 's' }}. Resumes you build from now on can use them. For a job you already built one for, open it and choose Regenerate.</p>
+{% elif added == 0 %}<p class="welcome">Nothing was ticked, so nothing was added.</p>{% endif %}
+{% if removed >= 0 %}<p class="welcome">Disconnected.{% if removed %} {{ removed }} imported item{{ '' if removed == 1 else 's' }} taken off your resume.{% endif %}</p>{% endif %}
+
+{% for card in cards %}
+<section class="card conn" id="{{ card.key }}">
+  <div class="conn-head"><h2>{{ card.label }}</h2>{% if card.c %}<span class="tag">Connected</span>{% endif %}</div>
+  {% if card.error %}<p class="err" role="alert">{{ card.error }}</p>{% endif %}
+
+  {% if card.key == 'resume' %}
+  <p class="muted sm">Read from the resume PDF on your <a href="/p/{{ p.id }}/profile#resume">Profile page</a>.</p>
+  {% else %}
+  <p class="muted sm">{% if card.key == 'github' %}Reads your public projects and their READMEs. No password needed, and private projects are never seen.{% else %}Reads the projects on your own website.{% endif %}</p>
+  <form method="post" action="/p/{{ p.id }}/connections/{{ card.key }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="address" value="{{ card.typed }}" required maxlength="300" size="36" placeholder="{{ 'github.com/your-name' if card.key == 'github' else 'your-name.github.io' }}" aria-label="{{ card.label }} address">
+    <button class="btn sm dark" data-loading="Reading, up to a minute…">{{ 'Check for updates' if card.c else 'Connect' }}</button>
+  </form>
+  {% endif %}
+
+  {% if card.c %}
+  {% if card.rows %}
+  <form method="post" action="/p/{{ p.id }}/connections/apply" class="conn-review">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="{{ card.key }}">
+    <h3>Found {{ card.rows | length }} thing{{ '' if card.rows | length == 1 else 's' }} not on your resume yet</h3>
+    <p class="muted sm">Untick anything that isn't your own work or isn't accurate.</p>
+    {% for group in card.rows | groupby('kind') | sort(attribute='grouper', reverse=true) %}
+    <h4>{{ kinds[group.grouper] }}</h4>
+    <div class="{{ 'conn-chips' if group.grouper not in ('projects', 'experience', 'education', 'volunteer') else 'conn-list' }}">
+      {% for r in group.list %}
+      <label class="chk {{ 'chkchip' if group.grouper not in ('projects', 'experience', 'education', 'volunteer') }}">
+        <input type="checkbox" name="item" value="{{ r.id }}" {{ 'checked' if r.on }}>
+        <span>{% if r.item %}<b>{{ r.title }}</b>{% else %}{{ r.title }}{% endif %}
+          {% if r.into %}<span class="tag soft">Adds to: {{ r.into }}</span>{% endif %}
+          {% if r.item.tech %}<span class="muted sm">{{ r.item.tech | join(', ') }}</span>{% endif %}
+          {% for b in r.item.bullets or [] %}<span class="conn-b sm">• {{ b }}</span>{% endfor %}
+          {% if r.item and not r.item.bullets and not r.into %}<span class="muted sm">No description found</span>{% endif %}
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+    {% endfor %}
+    <button class="btn primary" data-loading="Adding and rescoring jobs…">Add ticked items to my resume</button>
+  </form>
+  {% else %}<p class="ok sm">Everything found here is already on your resume.</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/connections/disconnect" class="inline conn-off">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="{{ card.key }}">
+    <span class="muted sm">Last read {{ card.c.read_at | ago }}</span>
+    <label class="chk sm"><input type="checkbox" name="remove" value="1"> Also remove the entries it added</label>
+    <button class="link sm">Disconnect</button>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}
+<p class="muted sm">To edit wording or remove one item, use master_resume.yaml on your <a href="/p/{{ p.id }}/profile">Profile page</a>.</p>
+{% endblock %}

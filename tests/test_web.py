@@ -50,7 +50,7 @@ def test_generate_then_download(local):
     assert r.status_code == 200 and r.json()["ok"], r.text
     pdf = c.get(f"/p/jordan/doc/{jid}/resume")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
-    assert "Jordan_Lee_Resume_Acme_Bank.pdf" in pdf.headers["content-disposition"]
+    assert "Jordan_Lee_Resume_Acme_Bank_1pg.pdf" in pdf.headers["content-disposition"]
     assert c.get(f"/p/jordan/doc/{jid}/cover?inline=1").headers["content-disposition"].startswith("inline")
     z = c.get(f"/p/jordan/doc/{jid}/zip")
     assert z.status_code == 200 and z.content[:2] == b"PK"
@@ -192,7 +192,8 @@ def test_signup_creates_account_profile_and_logs_in(settings, db, fields):
     tok = csrf_of(c.get("/signup").text)
     form = {"csrf": tok, "username": "alex", "password": "long enough pw", "password2": "long enough pw",
             "name": "Alex Kim", "city": "Toronto", "skills": "SQL, Power BI", "target_titles": "Data Analyst",
-            "job_types": "co-op", "anywhere": "1"}
+            "job_types": "co-op", "anywhere": "1", "linkedin": "https://www.linkedin.com/in/alexkim/"}
+    assert "Enter your LinkedIn" in c.post("/signup", data={**form, "linkedin": ""}).text
     assert c.post("/signup", data={**form, "password2": "different pw!"}).status_code == 400
     assert c.post("/signup", data={**form, "username": "No Spaces!"}).status_code == 400
     assert c.post("/signup", data={**form, "password": "short", "password2": "short"}).status_code == 400
@@ -200,6 +201,11 @@ def test_signup_creates_account_profile_and_logs_in(settings, db, fields):
     assert r.status_code == 303 and r.headers["location"] == "/p/alex/jobs?welcome=1"
     page = c.get("/p/alex/jobs?welcome=1").text
     assert "Welcome, Alex" in page and "Data Analyst Co-op" in page
+    assert "linkedin: linkedin.com/in/alexkim" in settings.profiles_dir.joinpath("alex", "master_resume.yaml").read_text()
+    tok = csrf_of(c.get("/p/alex/profile").text)
+    post = lambda **d: c.post("/p/alex/resume-settings", data={"csrf": tok, **d}).text
+    assert "Enter your LinkedIn" in post(linkedin="nope", resume_prompt="x")
+    assert "Lead with SQL" in post(linkedin="linkedin.com/in/alexk", resume_prompt="Lead with SQL")
     assert "correct" not in settings.root.joinpath("users.yaml").read_text()
     c2 = TestClient(create_app(settings, db))
     tok2 = csrf_of(c2.get("/signup").text)

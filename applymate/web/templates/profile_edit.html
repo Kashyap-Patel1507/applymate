@@ -14,6 +14,19 @@
       <button class="btn sm dark">{{ 'Replace' if has_resume else 'Upload' }}</button>
     </form>
   </div>
+  <p class="sm">Resumes built for a job can also use your GitHub and portfolio. <a href="/p/{{ p.id }}/connections">Connect accounts</a></p>
+</section>
+
+<section class="card" id="resume-settings">
+  <h2>How your documents are written</h2>
+  {% if settings_note %}<p class="{{ 'ok' if settings_ok else 'err' }}">{{ settings_note }}</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/resume-settings" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>LinkedIn profile link* <input name="linkedin" value="{{ linkedin }}" required placeholder="linkedin.com/in/your-name"></label>
+    <label>My instructions <span class="muted">(what to include, leave out or stress in every resume and cover letter)</span>
+      <textarea name="resume_prompt" rows="10" maxlength="8000">{{ resume_prompt }}</textarea></label>
+    <div><button class="btn primary">Save</button></div>
+  </form>
 </section>
 
 <section class="card" id="applications">

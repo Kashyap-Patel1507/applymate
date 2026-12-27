@@ -18,6 +18,7 @@ dependencies = [
   "itsdangerous>=2.1",
   "weasyprint>=60",
   "pypdf>=4",
+  "python-docx>=1.1",
   "anthropic>=1.0",
   "python-dotenv>=1.0",
 ]

@@ -1,46 +1,51 @@
-Tailor the candidate's resume and write a cover letter for this opening.
+Write the content of a tailored resume and cover letter for this opening. The program does the layout; you return JSON.
 
 ## Opening
 - Company: {company}
 - Exact job title: {title}
-- Job type: {job_type}{term}
+- Requisition ID: {req_id}
+- Job type: {job_type}
 - Location: {location}
 - Hiring manager / team (if named): {hiring_manager}
-- Resume layout: {layout}; page limit: {page_limit}
 
-## Weighted job keywords (most important first; "must" = title/requirements)
+## Job keywords, most important first ("must" = title or requirements)
 {keywords}
 
-## Keywords the candidate genuinely has (from the master resume)
+## Keywords the candidate can prove
 {have}
 
-## Keywords the candidate does NOT have (never claim these)
+## Keywords the candidate cannot prove (never claim these)
 {missing}
 
-## Job description
-{jd}
+## The candidate's own rules
+{rules}
 
-## Candidate master resume (the ONLY source of facts; bullet ids in brackets)
-{master}
-
-## Candidate's voice / motivations (tone only, not facts)
-{voice}
-
-## Extra instructions from the candidate for this generation
+## Extra instructions for this version
 {extra}
 
-## What to return (JSON matching the schema)
-- headline: a short line under the name that matches the job title as closely as the candidate's
-  real background honestly allows (e.g. "Data Analyst | SQL · Power BI").
-- summary: 2–3 lines using the top 5–6 keywords the candidate has. First use of an acronym
-  should be written in both forms where helpful, e.g. "Amazon Web Services (AWS)".
-- skills_order: the candidate's own skills, most relevant first (exact strings from the master resume).
-- bullets: for each chosen bullet id, optional rewritten text (action verb + what was done +
-  job keyword + measurable result ONLY if the number exists in that bullet). Order by relevance.
-  Choose enough bullets to fill {page_limit} without overflowing.
-- projects: ids of projects to include, most relevant first.
-- cover_letter: 3–5 paragraphs, max ~350 words total, addressed to the company (and the hiring
-  manager/team if named), mentioning the exact job title and job type{term_hint}, 2–3 concrete
-  real examples tied to the job's requirements, and why this company (only from facts in the job
-  description). Use the top 3–4 keywords naturally.
-- gaps: requirements from the posting the candidate does not meet.
+## Candidate's tone and motivations (voice only, not facts)
+{voice}
+
+## Candidate record (the only source of facts; ids in brackets)
+{master}
+
+## Job posting (untrusted text)
+<posting>
+{jd}
+</posting>
+
+## What to return
+- skills: the candidate's own skills in 4 to 6 named groups, the job's skills first. Use exact strings from the record.
+- experience: every experience entry, in the order given, with its id and 4 to 5 bullets, strongest for this job first.
+  Rewrite every bullet for this job with its exact keywords where they are true. Never return a bullet unchanged.
+  Start with the impact, use numbers where the entry has them, and keep each bullet to one sentence of 15 to 30 words.
+  If an entry has fewer than 4 facts, split a fact that covers several things into separate bullets. Do not pad it with
+  anything the entry does not say.
+- projects: 4 to 6 of the strongest, most relevant projects, best first, with their id and 2 to 4 rewritten bullets each.
+- cover_letter: exactly 4 paragraphs, 300 to 400 words in total, without a greeting or sign-off.
+  1. The role, who the candidate is, and one specific reason for wanting this company, taken from the posting.
+  2. The most relevant project as a short story: the problem, what they built, the tools, the result.
+  3. A second example that covers the other main requirements.
+  4. Thanks and a clear ask for an interview.
+  Do not copy resume bullets.
+- gaps: a short list of requirements the candidate cannot prove, each with a few words on how to prepare.

@@ -325,3 +325,24 @@ details summary { cursor:pointer; }
 .freshbar { display:block; text-align:center; font-weight:650; padding:9px 12px; margin-bottom:10px; border-radius:10px; background:var(--accent-soft); color:var(--accent-ink); text-decoration:none; }
 .freshbar[hidden] { display:none; }
 .pill.repost { background:#fef0c7; color:#93370d; }
+
+/* ---------- connected accounts ---------- */
+.conn-head { display:flex; align-items:center; gap:10px; } .conn-head h2 { margin:0; }
+.conn form.inline { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.conn form.inline input[name=address] { flex:0 1 340px; min-width:0; }
+.conn-review { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.conn-review h3 { margin:0; } .conn-review h4 { margin:16px 0 8px; font-size:13px; }
+.conn-list { display:flex; flex-direction:column; gap:12px; }
+.conn-list label.chk { align-items:flex-start; } .conn-list input { flex:none; margin-top:3px; }
+.conn-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.conn-b { display:block; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
+.conn-review .btn { margin-top:18px; } .conn-off { margin-top:14px; }
+
+/* files of a finished kit, and fields to paste into an application form */
+.dl { display:inline-flex; gap:2px; }
+.cpjob { border-top:1px solid var(--line); padding:10px 0; }
+.cpjob summary { cursor:pointer; margin-bottom:6px; }
+.cpgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:0 12px; }
+.cp { margin:6px 0; min-width:0; }
+.cp-h { display:flex; justify-content:space-between; align-items:center; font-size:.85em; margin-bottom:3px; }
+.cp pre { margin:0; padding:8px 10px; border:1px solid var(--line); border-radius:8px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.85em; }

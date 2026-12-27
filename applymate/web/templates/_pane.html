@@ -97,7 +97,7 @@
       <div class="metric"><b class="{{ 'ok' if doc.parse_ok else 'miss' }}">{{ 'PASS' if doc.parse_ok else 'FAIL' }}</b><span>parse test</span></div>
     </div>
     {% endif %}
-    {{ doc_buttons(p, j, doc) }}
+    {{ doc_buttons(p, j, doc, kit) }}
     <form class="regen" data-regen data-job="{{ j.id }}" data-profile="{{ p.id }}">
       <label>Extra instructions for this version <textarea name="instructions" rows="2" placeholder="e.g. emphasise customer service; lead with the WFCU co-op"></textarea></label>
       <button class="btn sm">{{ 'Regenerate' if doc else 'Generate' }} with these instructions</button>
@@ -108,6 +108,24 @@
       <iframe src="/p/{{ p.id }}/doc/{{ j.id }}/cover?inline=1" title="Cover letter preview"></iframe>
     </div>{% endif %}
   </section>
+
+  {% if kit and kit.gaps %}
+  <section class="block"><h2>Gaps to prepare for</h2>
+    <p class="muted sm">The posting asks for these and your record doesn't show them, so they are not in your documents.</p>
+    <ul class="plain">{% for g in kit.gaps %}<li>{{ g }}</li>{% endfor %}</ul></section>
+  {% endif %}
+  {% if kit and kit.jobs %}
+  <section class="block"><h2>Copy into the application form</h2>
+    {% macro field(label, value) %}{% if value %}<div class="cp"><div class="cp-h"><span>{{ label }}</span><button type="button" class="btn sm" data-copy>Copy</button></div><pre>{{ value }}</pre></div>{% endif %}{% endmacro %}
+    {% for e in kit.jobs %}
+    <details class="cpjob" {{ 'open' if loop.first }}><summary><b>{{ e.title }}</b>, {{ e.company }}</summary>
+      <div class="cpgrid">{{ field('Title', e.title) }}{{ field('Company', e.company) }}{{ field('Location', e.location) }}{{ field('From', e.from) }}{{ field('To', e.to) }}</div>
+      {{ field('Bullets', e.bullets) }}
+    </details>
+    {% endfor %}
+    {{ field('Skills', kit.skills) }}
+  </section>
+  {% endif %}
 
   <article class="block jd">
     <h2>About the job</h2>

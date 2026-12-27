@@ -5,13 +5,12 @@ import re
 from dataclasses import dataclass, field
 
 from ..keywords import Keyword, has_term
-from ..util import MONTHS, norm
-
-MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+from ..util import MONTHS, contains_phrase, norm
+from .resume_sections import skill_names
 
 LAYOUT_SECTIONS = {
-    "student": ["summary", "skills", "education", "projects", "experience", "certifications"],
-    "professional": ["summary", "experience", "skills", "education", "certifications"],
+    "student": ["skills", "education", "experience", "projects", "certifications"],
+    "professional": ["skills", "experience", "projects", "education", "certifications"],
     "healthcare": ["summary", "licences", "experience", "education", "certifications"],
     "trades": ["summary", "tickets", "experience", "tools", "education"],
     "service": ["summary", "experience", "skills", "availability", "education", "certifications"],
@@ -30,22 +29,24 @@ REGISTRATION_RX = re.compile(
 
 
 def fmt_date(v) -> str:
-    """Any date-ish value -> 'MMM YYYY' (or 'Present')."""
-    if v is None or v == "":
-        return ""
-    s = str(v).strip()
+    """Any date-ish value -> 'MM/YYYY' (or 'Present')."""
+    s = str(v if v is not None else "").strip()
     if s.lower() in ("present", "current", "now", "ongoing"):
         return "Present"
     m = re.match(r"(\d{4})-(\d{1,2})", s)
     if m:
-        return f"{MONTH_ABBR[int(m.group(2)) - 1]} {m.group(1)}"
+        return f"{int(m.group(2)):02d}/{m.group(1)}"
     m = re.match(r"([A-Za-z]{3})[a-z]*\.?\s+(\d{4})", s)
     if m and m.group(1).lower() in MONTHS:
-        return f"{MONTH_ABBR[MONTHS[m.group(1).lower()] - 1]} {m.group(2)}"
+        return f"{MONTHS[m.group(1).lower()]:02d}/{m.group(2)}"
     m = re.match(r"(\d{1,2})/(\d{4})", s)
-    if m:
-        return f"{MONTH_ABBR[int(m.group(1)) - 1]} {m.group(2)}"
-    return s
+    return f"{int(m.group(1)):02d}/{m.group(2)}" if m else s
+
+
+def all_dates(master: dict) -> list[str]:
+    """Every date as printed, so the honesty audit knows '09/2024' is the record's 'Sep 2024'."""
+    rows = [e for v in master.values() if isinstance(v, list) for e in v if isinstance(e, dict)]
+    return sorted({fmt_date(e[k]) for e in rows for k in ("start", "end", "date", "expires") if e.get(k)})
 
 
 def date_range(e: dict) -> str:
@@ -56,12 +57,12 @@ def date_range(e: dict) -> str:
 
 
 def _sort_key(e: dict) -> str:
-    end = str(e.get("end") or "9999-12")
+    end = str(e.get("end") or e.get("date") or "9999-12")
     if end.lower() in ("present", "current"):
         return "9999-12"
     d = fmt_date(end)
-    m = re.match(r"([A-Za-z]{3}) (\d{4})", d)
-    return f"{m.group(2)}-{MONTHS[m.group(1).lower()]:02d}" if m else end
+    m = re.match(r"(\d\d)/(\d{4})", d)
+    return f"{m.group(2)}-{m.group(1)}" if m else end
 
 
 @dataclass
@@ -82,6 +83,7 @@ class Item:
     bullets: list[Bullet] = field(default_factory=list)
     score: float = 0.0
     sort: str = ""
+    rank: int = 0        # the person's own order, when they set one
 
 
 @dataclass
@@ -101,6 +103,7 @@ class Target:
     jd_md: str
     layout: str = "professional"
     page_limit: int = 1
+    req_id: str = ""
 
 
 @dataclass
@@ -116,6 +119,7 @@ class ResumeDoc:
     layout: str
     order: list[str]
     portfolio: str = ""
+    activities_heading: str = ""
     licences: list[str] = field(default_factory=list)   # healthcare: registrations/licences only
 
     def all_bullets(self):
@@ -140,7 +144,7 @@ def page_limit_for(target: Target) -> int:
 
 
 def relevance(text: str, kws: list[Keyword]) -> float:
-    nt = norm(text)
+    nt = norm(re.sub(r"\bsql injection\b", "", text or "", flags=re.I))  # an attack, not SQL skills
     s = sum(k.weight for k in kws if has_term(nt, k.term))
     if re.search(r"\d", text or ""):
         s += 0.5  # measurable results
@@ -149,30 +153,50 @@ def relevance(text: str, kws: list[Keyword]) -> float:
 
 def build_resume(master: dict, target: Target, field_layout: str) -> ResumeDoc:
     kws = target.keywords
+    own = [norm(s) for s in skill_names(master["skills"])] if isinstance(master.get("skills"), dict) else []
+
+    def score(text: str) -> float:
+        """Job relevance first; naming the person's concrete skills breaks ties."""
+        nt = norm(text)
+        return relevance(text, kws) + min(1.0, 0.2 * sum(1 for s in own if contains_phrase(nt, s)))
+
     contact = dict(master.get("contact") or {})
     layout = choose_layout(target, field_layout)
+    if layout == "professional" and _current_student(master):
+        layout = "student"                      # a student's projects belong on every resume
     items: dict[str, list[Item]] = {"experience": [], "projects": [], "volunteer": [], "education": []}
 
     for i, e in enumerate(master.get("experience") or []):
         head = f"{e.get('title', '')}, {e.get('company', '')}".strip(", ")
-        tlabel = {"co-op": "Co-op", "internship": "Internship", "contract": "Contract",
-                  "part-time": "Part-time", "seasonal": "Seasonal", "casual": "Casual"}.get(e.get("type") or "", "")
-        sub = " | ".join(x for x in [e.get("city"), tlabel] if x)
-        bl = [Bullet(f"e{i}.{j}", b, b, relevance(b, kws)) for j, b in enumerate(e.get("bullets") or [])]
+        bl = [Bullet(f"e{i}.{j}", b, b, score(b)) for j, b in enumerate(e.get("bullets") or [])]
         tech = ", ".join(e.get("tech") or [])
-        it = Item(f"e{i}", "experience", head, sub, date_range(e), bl,
-                  relevance(f"{head} {tech}", kws) * 1.5 + sum(b.score for b in bl), _sort_key(e))
+        it = Item(f"e{i}", "experience", head, e.get("city") or "", date_range(e), bl,
+                  relevance(f"{head} {tech}", kws) * 1.5 + sum(b.score for b in bl), _sort_key(e), int(e.get("rank") or 0))
         items["experience"].append(it)
     for i, p in enumerate(master.get("projects") or []):
-        tech = ", ".join(p.get("tech") or [])
-        head = p.get("name", "") + (f" ({tech})" if tech else "")
-        bl = [Bullet(f"p{i}.{j}", b, b, relevance(b, kws)) for j, b in enumerate(p.get("bullets") or [])]
-        it = Item(f"p{i}", "projects", head, p.get("link") or "", fmt_date(p.get("date")), bl,
-                  relevance(head, kws) * 1.5 + sum(b.score for b in bl), _sort_key(p))
+        name, tech = p.get("name", ""), []
+        ranked = sorted(p.get("tech") or [], key=lambda x: -relevance(x, kws))   # closest to the job first
+        for x in ranked:
+            if len(tech) < 5 and len(f"{name} ({', '.join([*tech, x])})") <= 70:
+                tech.append(x)
+        head = name + (f" ({', '.join(tech)})" if len(tech) > 1 or (tech and len(name) < 40) else "")
+        every = f"{name} {', '.join(ranked)}"
+        bl = [Bullet(f"p{i}.{j}", b, b, score(b)) for j, b in enumerate(p.get("bullets") or [])]
+        link = p.get("link") or ""
+        if len(f"{head} | {date_range(p)} | {link}") > 90:
+            link = ""                           # not worth a line of its own; GitHub is in the contact line
+        extra = {x for v in (p.get("added_from") or {}).values() for x in v}
+        for b in bl:
+            if b.original in extra:
+                b.score -= 0.5                  # their own resume's wording wins a close call
+        if p.get("source") and bl:
+            bl[0].score += 1.5                  # imported projects open with what the project is
+        it = Item(f"p{i}", "projects", head, link, date_range(p), bl,
+                  relevance(every, kws) * 1.5 + sum(sorted((b.score for b in bl), reverse=True)[:3]), _sort_key(p))
         items["projects"].append(it)
     for i, v in enumerate(master.get("volunteer") or []):
         head = f"{v.get('title', v.get('role', ''))}, {v.get('organization', v.get('company', ''))}".strip(", ")
-        bl = [Bullet(f"v{i}.{j}", b, b, relevance(b, kws)) for j, b in enumerate(v.get("bullets") or [])]
+        bl = [Bullet(f"v{i}.{j}", b, b, score(b)) for j, b in enumerate(v.get("bullets") or [])]
         items["volunteer"].append(Item(f"v{i}", "volunteer", head, v.get("city") or "", date_range(v), bl,
                                        relevance(head, kws) + sum(b.score for b in bl), _sort_key(v)))
     for i, ed in enumerate(master.get("education") or []):
@@ -183,13 +207,18 @@ def build_resume(master: dict, target: Target, field_layout: str) -> ResumeDoc:
         details = list(ed.get("details") or [])
         if ed.get("gpa"):
             details.insert(0, f"GPA: {ed['gpa']}")
-        bl = [Bullet(f"d{i}.{j}", d, d, relevance(d, kws)) for j, d in enumerate(details)]
-        items["education"].append(Item(f"d{i}", "education", head, ed.get("city") or "", date_range(ed), bl,
+        short = [d for d in details if len(d) <= 60]  # GPA, specialization: one line, not a list
+        bl = [Bullet(f"d{i}.{j}", d, d, 0.0) for j, d in enumerate(details) if d not in short]
+        sub = " | ".join(x for x in [ed.get("city"), *short] if x)
+        if len(f"{head} | {date_range(ed)}") > 92 and cred and ed.get("school"):   # keep the dates on the first line
+            head, sub = cred, f"{ed['school']}, {sub}" if ed.get("city") else " | ".join(x for x in (ed["school"], sub) if x)
+        items["education"].append(Item(f"d{i}", "education", head, sub, date_range(ed), bl,
                                        relevance(head, kws), _sort_key(ed)))
     # Experience & education stay reverse-chronological (what ATS and recruiters expect);
     # bullets inside each item and projects are ordered by relevance to this job.
     for k in ("experience", "volunteer", "education"):
         items[k].sort(key=lambda it: it.sort, reverse=True)
+    items["experience"].sort(key=lambda it: it.rank)       # stable: newest first within a rank
     items["projects"].sort(key=lambda it: -it.score)
     for k in items:
         for it in items[k]:
@@ -204,9 +233,14 @@ def build_resume(master: dict, target: Target, field_layout: str) -> ResumeDoc:
     for name, vals in groups_src.items():
         vals = [str(v) for v in vals or []]
         vals.sort(key=lambda v: -(sum(k.weight for k in kws if norm(k.term) == norm(v) or has_term(norm(v), k.term))))
+        if target.page_limit == 1 and len(groups_src) > 3:   # one line per group; sorted, so the job's skills stay
+            while len(vals) > 3 and len(f"{name}: {', '.join(vals)}") > 98:
+                vals.pop()
         if vals:
             groups.append({"name": name, "items": vals})
     groups.sort(key=lambda g: -sum(1 for v in g["items"] if any(has_term(norm(v), k.term) for k in kws)))
+    if target.page_limit == 1:
+        groups = groups[:6]                     # sorted by match: room for projects instead
 
     certs = []
     for lc in master.get("licences_certifications") or []:
@@ -225,70 +259,116 @@ def build_resume(master: dict, target: Target, field_layout: str) -> ResumeDoc:
         licences = [c for c in certs if REGISTRATION_RX.search(c)]
         certs = [c for c in certs if c not in licences]
 
-    summary = (master.get("summary") or "").strip()
-    if not summary:
-        summary = fallback_summary(master, kws)
+    # skills-first layouts open with the skills section: no headline, no summary
+    opens = "summary" in LAYOUT_SECTIONS[layout]
+    summary = ((master.get("summary") or "").strip() or fallback_summary(master, kws)) if opens else ""
     order = list(LAYOUT_SECTIONS[layout])
     if items["volunteer"] and "volunteer" not in order:
-        order.insert(order.index("education"), "volunteer")
-    if layout == "student" and not items["projects"]:
+        order.insert(len(order) if layout == "student" else order.index("education"), "volunteer")
+    if "projects" in order and not items["projects"]:
         order.remove("projects")
     if not master.get("availability"):
         order = [s for s in order if s != "availability"]
     if not (master.get("tools_equipment")):
         order = [s for s in order if s != "tools"]
     portfolio = contact.get("portfolio") or ""
-    return ResumeDoc(contact=contact, headline=make_headline(master, target), summary=summary,
+    return ResumeDoc(contact=contact, headline=make_headline(master, target) if opens else "", summary=summary,
                      skill_groups=groups, items=items, certifications=certs, licences=licences,
                      tools=list(master.get("tools_equipment") or []),
                      availability=str(master.get("availability") or ""), layout=layout, order=order,
-                     portfolio=portfolio if field_layout == "creative" or layout == "creative" else "")
+                     activities_heading=str(master.get("activities_heading") or ""),
+                     portfolio=portfolio or "")
+
+
+ROLE_NOUN = re.compile(
+    r"\b(analyst|engineer|developer|designer|programmer|architect|scientist|researcher|manager|"
+    r"coordinator|specialist|associate|assistant|administrator|technician|technologist|advisor|"
+    r"consultant|representative|officer|clerk|nurse|accountant|auditor|supervisor|operator|"
+    r"director|lead|intern|teller|cashier|driver|cook|teacher|tester|planner|agent)\b", re.I)
+
+
+RANK = re.compile(r"\b(manager|director|senior|sr|lead|leader|principal|head|chief|supervisor|vp|president)\b", re.I)
 
 
 def core_title(title: str) -> str:
     t = re.sub(r"\(.*?\)|\[.*?\]", " ", title or "")
-    t = re.split(r"\s[-–|,]\s|\s-\s|,", t)[0]
+    parts = re.split(r"\s[-–|,]\s|\s-\s|,", t)
+    # "2027 Summer Student Opportunities RBC Borealis - Software Developer" -> the part naming a role
+    t = next((p for p in parts if ROLE_NOUN.search(p)), parts[0])
     t = re.sub(r"\b(co-?op|intern(ship)?|student|summer|fall|winter|20\d\d|new grad(uate)?)\b", " ", t, flags=re.I)
     return re.sub(r"\s+", " ", t).strip(" -,") or title
 
 
 def make_headline(master: dict, target: Target) -> str:
     from ..keywords import resume_text
+    from .honesty import Facts, unsupported
     facts_norm = norm(resume_text(master))
     core = core_title(target.title)
     # only use the job's title when every skill word in it is something the candidate has
-    words_ok = all(has_term(facts_norm, k.term) for k in target.keywords if "title" in k.sections)
-    head = core if words_ok else (master.get("headline") or core_title(
-        ((master.get("experience") or [{}])[0]).get("title", "")) or core)
+    words_ok = not unsupported(core, Facts(master), [k.term for k in target.keywords]) and all(
+        has_term(facts_norm, k.term) for k in target.keywords if "title" in k.sections)
+    # it must name a role, and never a rank they have not held
+    words_ok = words_ok and bool(ROLE_NOUN.search(core)) and all(
+        contains_phrase(facts_norm, w.lower()) for w in RANK.findall(core))
+    head = core if words_ok else (master.get("headline") or _own_title(master, target.keywords))
     have = [k.term for k in target.keywords if has_term(facts_norm, k.term) and norm(k.term) not in norm(head)][:3]
-    return f"{head} | {' · '.join(have)}" if have else head
+    have = [h[:1].upper() + h[1:] for h in have]
+    return " | ".join(x for x in (head, " · ".join(have)) if x)
+
+
+def _current_student(master: dict) -> str:
+    """'Master of Applied Computing' when the latest education entry is still in progress."""
+    ed = (master.get("education") or [{}])[0]
+    end = str(ed.get("end") or "").lower()
+    return (ed.get("credential") or "") if end in ("present", "current") else ""
+
+
+def _own_title(master: dict, kws: list[Keyword]) -> str:
+    """The candidate's own title, never a promoted one: 'X Student', or their most relevant job."""
+    if _current_student(master):
+        return f"{_current_student(master)} Student"
+    jobs = master.get("experience") or []
+    best = max(jobs, key=lambda e: relevance(" ".join([e.get("title") or "", *(e.get("bullets") or [])]), kws),
+               default={})
+    return best.get("title") or ""
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + f" and {items[-1]}"
 
 
 def fallback_summary(master: dict, kws: list[Keyword]) -> str:
     from ..keywords import resume_text
     facts = norm(resume_text(master))
-    have = [k.term for k in kws if has_term(facts, k.term)][:5]
+    have = [k.term for k in kws if has_term(facts, k.term)][:6]
     ed = (master.get("education") or [{}])[0]
     cred = ed.get("credential") or ""
     exp = master.get("experience") or []
-    parts = []
     if cred:
-        parts.append(f"{cred} {'student' if str(ed.get('end', '')).lower() in ('present', '') else 'graduate'}")
-    elif exp:
-        parts.append(exp[0].get("title", "Professional"))
-    s = (parts[0] if parts else "Candidate")
-    if exp:
-        s += f" with experience at {', '.join(dict.fromkeys(e.get('company', '') for e in exp[:3] if e.get('company')))}"
+        s = f"{cred} {'student' if str(ed.get('end') or '').lower() in ('present', 'current', '') else 'graduate'}"
+        if ed.get("school"):
+            s += f" at {ed['school']}" if "student" in s else f" of {ed['school']}"
+    else:
+        s = exp[0].get("title", "Professional") if exp else ""
+    # most relevant jobs first
+    top = sorted(exp, key=lambda e: -relevance(" ".join([e.get("title") or "", *(e.get("bullets") or [])]), kws))[:2]
+    roles = [f"{e['title']} at {e['company']}" for e in top if e.get("title") and e.get("company")]
+    if roles and cred:
+        s += f" with experience as {_and(roles)}"
+    out = f"{s}. " if s else ""
+    if len(have) < 5 and isinstance(master.get("skills"), dict):  # top up with their own leading skills
+        firsts = [v[n] for n in (0, 1) for v in master["skills"].values() if len(v) > n]
+        have += [x for x in firsts if norm(x) not in map(norm, have)][:6 - len(have)]
     if have:
-        s += f", skilled in {', '.join(have)}"
-    return s + "."
+        out += f"Skilled in {_and(have)}."
+    return out.strip()
 
 
 def contact_line(contact: dict, include_portfolio: bool = True) -> str:
     city = ", ".join(x for x in [contact.get("city"), contact.get("province")] if isinstance(x, str) and x)
     parts = [contact.get("email"), contact.get("phone"), city, contact.get("linkedin"), contact.get("github")]
     if include_portfolio and contact.get("portfolio"):
-        parts.append(f"Portfolio: {contact['portfolio']}")
+        parts.append(re.sub(r"^(?!https?://)", "https://", contact["portfolio"]))
     return " | ".join(p for p in parts if p)
 
 
@@ -304,14 +384,25 @@ def to_sections(doc: ResumeDoc) -> list[dict]:
             its = [it for it in doc.items.get(key, []) if it.bullets or key in ("education", "experience")]
             if its:
                 heading = "Clinical Experience" if key == "experience" and doc.layout == "healthcare" else h
-                out.append({"kind": "items", "heading": heading, "entries": [
-                    {"head": it.head, "sub": it.sub, "dates": it.dates, "bullets": [b.text for b in it.bullets]}
-                    for it in its]})
+                if key == "volunteer" and doc.activities_heading:
+                    heading = doc.activities_heading
+                entries = []
+                for it in its:
+                    line, sub = " | ".join(x for x in (it.head, it.dates) if x), it.sub
+                    if key == "experience":              # Title, Company, Location, MM/YYYY - MM/YYYY
+                        line, sub = ", ".join(x for x in (it.head, it.sub, it.dates) if x), ""
+                    elif key == "projects" and sub and len(f"{line} | {sub}") <= 90:
+                        line, sub = f"{line} | {sub}", ""
+                    entries.append({"line": line, "sub": sub, "bullets": [b.text for b in it.bullets]})
+                out.append({"kind": "items", "heading": heading, "entries": entries})
         elif key == "licences" and (doc.licences or doc.certifications):
             out.append({"kind": "list", "heading": h, "entries": doc.licences or doc.certifications})
         elif key == "certifications" and doc.certifications and \
                 not (doc.layout == "healthcare" and not doc.licences):   # never list the same items twice
-            out.append({"kind": "list", "heading": h, "entries": doc.certifications})
+            if doc.layout == "student" and len(doc.certifications) > 2:  # leave the page for projects
+                out.append({"kind": "text", "heading": h, "text": " | ".join(doc.certifications)})
+            else:
+                out.append({"kind": "list", "heading": h, "entries": doc.certifications})
         elif key == "tickets" and doc.certifications:
             out.append({"kind": "list", "heading": h, "entries": doc.certifications})
         elif key == "tools" and doc.tools:
@@ -321,24 +412,31 @@ def to_sections(doc: ResumeDoc) -> list[dict]:
     return out
 
 
-def drop_lowest(doc: ResumeDoc) -> bool:
-    """Remove the least relevant bullet (or, when none are left, the least relevant item).
-    Returns False when nothing more can be dropped."""
-    cands = []
-    for kind, it, b in doc.all_bullets():
-        if kind == "education":
-            continue
-        cands.append((b.score - (0.5 if kind == "projects" else 0), kind, it, b))
-    multi = [c for c in cands if len(c[2].bullets) > 1]
-    pool = multi or cands
-    if pool:
-        _, kind, it, b = min(pool, key=lambda c: c[0])
+def drop_lowest(doc: ResumeDoc, pages: int = 1) -> bool:
+    """Remove the least valuable content that is left; False when nothing more can go.
+
+    Long entries are thinned first, then activities, then the weakest projects. Every job keeps
+    at least one bullet for as long as anything else can still be dropped.
+    """
+    exp, proj, vol = (doc.items.setdefault(k, []) for k in ("experience", "projects", "volunteer"))
+
+    def thin(items: list[Item], keep: int) -> bool:
+        cands = [(b.score, len(it.bullets), it, b) for it in items for b in it.bullets if len(it.bullets) > keep]
+        if not cands:
+            return False
+        _, _, it, b = min(cands, key=lambda c: (c[0], -c[1]))
         it.bullets.remove(b)
-        if not it.bullets and kind in ("projects", "volunteer"):
-            doc.items[kind].remove(it)
         return True
-    for kind in ("volunteer", "projects", "experience"):
-        if len(doc.items.get(kind, [])) > (1 if kind == "experience" else 0):
-            doc.items[kind].remove(min(doc.items[kind], key=lambda i: i.score))
-            return True
-    return False
+
+    def drop_item(items: list[Item], keep: int) -> bool:
+        if len(items) <= keep:
+            return False
+        items.remove(min(items, key=lambda it: it.score))
+        return True
+
+    if pages > 1 and (thin(exp, 5) or thin(proj, 3) or drop_item(vol, 0) or drop_item(proj, 4) or thin(proj, 2)
+                      or thin(exp, 4) or drop_item(proj, 2)):
+        return True                              # two pages: every job keeps at least 4 bullets
+    return (thin(exp + proj, 3) or drop_item(vol, 0) or drop_item(proj, 4) or thin(exp + proj, 2)
+            or drop_item(proj, 3) or thin(exp + proj, 1) or drop_item(proj, 0) or thin(exp, 0)
+            or drop_item(exp, 1))

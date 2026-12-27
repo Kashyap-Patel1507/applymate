@@ -76,6 +76,11 @@ class Profile:
         p = self.path("cover_letter_base.md")
         return p.read_text(encoding="utf-8") if p.exists() else ""
 
+    def resume_prompt(self) -> str:
+        """The person's own instructions for their documents."""
+        p = self.path("resume_prompt.md")
+        return p.read_text(encoding="utf-8") if p.exists() else ""
+
     def save(self) -> None:
         dump_yaml(self.data, self.path("profile.yaml"))
 

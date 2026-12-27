@@ -24,6 +24,7 @@ from .util import norm, now_iso
 
 log = get_logger("pipeline")
 _COMPANIES_LOCK = threading.Lock()          # several sources may be fetched at once (watch.py)
+_SCORE_LOCK = threading.Lock()
 
 
 @dataclass
@@ -93,6 +94,23 @@ def select_boards(settings: Settings, companies: list[dict], company: str | None
                 yield {"name": name.title(), "key": name}, {"ats": name}
 
 
+def oldest_first(db: DB, boards) -> list[tuple[dict, dict]]:
+    """The boards read longest ago come first, so a scan cut short by a rate limit or a restart
+    carries on where the last one stopped instead of reading the same first boards again."""
+    boards = list(boards)
+    read = {r["board_key"]: r["t"] or "" for r in db.q(
+        "SELECT board_key, MAX(last_seen) AS t FROM job_sources GROUP BY board_key")}
+    done = {r["k"]: r["t"] or "" for r in db.q(
+        "SELECT h.source||':'||h.company||':'||h.board AS k, MAX(r.finished_at) AS t FROM health h"
+        " JOIN runs r ON r.id=h.run_id WHERE h.status IN ('ok','empty') GROUP BY 1")}
+
+    def last_read(cb) -> str:
+        c, b = cb
+        a = get_adapter(b["ats"])
+        return max(read.get(a.board_key(c, b), ""), done.get(f"{b['ats']}:{c['name']}:{a.board_id(b)}", ""))
+    return sorted(boards, key=last_read)
+
+
 def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
               company: str | None = None, source: str | None = None,
               profile_ids: list[str] | None = None, dry_run: bool = False,
@@ -109,7 +127,7 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
     run_id = db.x("INSERT INTO runs (started_at, dry_run, args_json) VALUES (?,?,?)",
                   (started, int(dry_run), json.dumps({"company": company, "source": source,
                                                       "profiles": profile_ids, "keywords": keywords}))).lastrowid
-    boards = list(select_boards(settings, companies, company, source))
+    boards = oldest_first(db, select_boards(settings, companies, company, source))
     log.info("run start", extra={"data": {"run_id": run_id, "boards": len(boards), "dry_run": dry_run}})
     results: list[BoardStats] = []
     verified_now: list[tuple[str, dict]] = []
@@ -145,6 +163,8 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                         continue
                     try:
                         raw = adapter.fetch_detail(ctx, raw)
+                    except Blocked:
+                        raise                    # the provider said stop: don't try the rest of this board
                     except (FetchError, AdapterError, ValueError, KeyError) as e:
                         st.errors += 1
                         st.error_msg = st.error_msg or f"detail: {e}"[:300]
@@ -219,8 +239,9 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
         except Exception as e:  # never fail a fetch because of the link check
             log.warning("link check failed", extra={"data": {"err": str(e)[:200]}})
     if not dry_run:
-        for p in profiles:
-            score_profile(settings, db, p)
+        with _SCORE_LOCK:                        # scans of other sources may finish at the same moment
+            for p in profiles:
+                score_profile(settings, db, p)
     return rr
 
 
@@ -302,7 +323,9 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
     m = ProfileMatcher(profile, settings)
     mtime = max((profile.path(f).stat().st_mtime for f in ("profile.yaml", "master_resume.yaml")
                  if profile.path(f).exists()), default=0)
-    last = db.one("SELECT MIN(computed_at) AS t FROM profile_jobs WHERE profile_id=?", (profile.id,))
+    # open jobs only: closed ones are never rescored, so counting them would mean rescoring everything forever
+    last = db.one("SELECT MIN(p.computed_at) AS t FROM profile_jobs p JOIN jobs j ON j.id=p.job_id"
+                  " WHERE p.profile_id=? AND j.status='open'", (profile.id,))
     stale = force or not last or not last["t"] or \
         datetime.fromisoformat(last["t"]).timestamp() < mtime
     if only_ids:
@@ -314,10 +337,10 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
                     " WHERE j.status='open' AND (p.job_id IS NULL OR p.computed_at < j.updated_at"
                     " OR p.computed_at < j.first_seen)", (profile.id,))
     now = now_iso()
-    n = 0
+    # work the scores out first: the database stays locked only while they are written
+    scored = [(j, m.evaluate(j, read_jd(j))) for j in jobs]
     with db.tx() as conn:
-        for j in jobs:
-            res = m.evaluate(j, read_jd(j))
+        for j, res in scored:
             conn.execute(
                 "INSERT INTO profile_jobs (profile_id, job_id, score, kept, flagged, flag_reasons_json,"
                 " matched_json, missing_json, breakdown_json, computed_at, first_matched_at, drop_reason)"
@@ -331,8 +354,7 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
                 (profile.id, j["id"], res.score, int(res.kept), int(res.flagged),
                  json.dumps(res.flag_reasons), json.dumps(res.matched), json.dumps(res.missing),
                  json.dumps(res.breakdown), now, now if res.kept else None, res.drop_reason))
-            n += 1
-    return n
+    return len(scored)
 
 
 def recheck_locations(db, source: str | None = None, dry_run: bool = False) -> list[dict]:

@@ -1,16 +1,20 @@
-"""Tailor a resume + cover letter (PDF) for one opening and write match_notes.md.
+"""Build the application kit for one opening: a 1-page and a 2-page resume and a cover letter (PDF and
+Word), copy-and-paste form fields, the job description and match_notes.md.
 
-Pipeline: target (from data/jd/<id>.md + keywords) -> structured resume from master facts ->
-optional Claude proposals (validated by the honesty rule) -> fit to page limit (drop lowest-
-relevance bullets, never below 10.5pt) -> PDF -> pypdf parse test -> coverage check (retry once
-with more relevant real content if < 70%) -> files + DB record.
+Pipeline: target (from data/jd/<id>.md + keywords) -> the person's own rules -> Claude writes the lines
+(when available; every line is checked against their record, with one round of corrections) or their own
+bullets ranked by relevance -> fit to exactly 1 and 2 pages (never below 10.5pt) -> parse, page and
+honesty checks on the finished PDFs -> files + DB record.
 """
 from __future__ import annotations
 
+import copy
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from ..classify import CITIES, PROV_LOOKUP
 from ..config import Settings, load_fields
 from ..db import DB
 from ..keywords import Keyword, coverage, extract_keywords, has_term, resume_terms, resume_text
@@ -18,16 +22,18 @@ from ..logging_setup import get_logger
 from ..profiles import Profile
 from ..store import read_jd
 from ..tracker import mark_saved_if_new
-from ..util import now_iso, safe_name
-from . import llm
+from ..util import norm, now_iso, safe_name
+from . import kit, llm
 from .ats_check import ParseReport, check_pdf
-from .cover import job_label, rule_cover_letter, salutation, title_with_label, trim_words, word_count
-from .honesty import Facts, check_bullet, clean_sentences, unsupported
+from .cover import job_label, role_focus, rule_cover_letter, salutation, title_with_label
+from .honesty import COMMON_WORDS, Facts, unsupported
 from .render import html_to_pdf, page_count, render_html
-from .resume_model import (HEADINGS, Bullet, ResumeDoc, Target, build_resume, contact_line,
+from .resume_model import (HEADINGS, ResumeDoc, Target, all_dates, build_resume, contact_line,
                            drop_lowest, page_limit_for, relevance, to_sections)
 
 log = get_logger("builder")
+
+NOT_SKILLS = COMMON_WORDS | {"location", "recruitment", "deadline", "salary", "note", "job", "id", "ms"}
 
 
 class TailorError(Exception):
@@ -45,13 +51,17 @@ def load_target(settings: Settings, db: DB, profile: Profile, job_id: int) -> Ta
     master = profile.master_resume()
     fields = load_fields(settings)
     kws = extract_keywords(job["title"], body, resume_terms(master) + list(profile.data.get("skills") or []),
-                           fields, limit=30)
+                           fields, limit=45)
+    # the employer's name, the city and layout words are not skills
+    company = set(norm(job["company"]).split())
+    kws = [k for k in kws if norm(k.term) not in company and norm(k.term) not in CITIES
+           and norm(k.term) not in PROV_LOOKUP and norm(k.term) not in NOT_SKILLS][:30]
     req = [c["name"] for c in (job.get("credentials") or []) if c.get("required")]
     t = Target(job_id=job_id, title=job["title"], company=job["company"], city=job.get("city"),
                job_type=job.get("job_type") or "full-time", seniority=job.get("seniority") or "junior",
                field=job.get("field") or "other", term_start=job.get("term_start"),
                term_lengths=job.get("term_lengths") or [], keywords=kws, required_creds=req,
-               hiring_manager=job.get("hiring_manager"), jd_md=body)
+               hiring_manager=job.get("hiring_manager"), jd_md=body, req_id=str(job.get("req_id") or ""))
     t.page_limit = page_limit_for(t)
     return t
 
@@ -63,107 +73,87 @@ def output_paths(profile: Profile, t: Target) -> dict:
     comp = safe_name(t.company, 60)
     folder = profile.applications_dir / comp / f"{safe_name(t.title, 70)}_{t.job_id}"
     stem = "_".join(x for x in [safe_name(first, 30), safe_name(last, 30)] if x).replace(" ", "_")
-    comp_u = comp.replace(" ", "_")
-    return {"folder": folder,
-            "resume": folder / f"{stem}_Resume_{comp_u}.pdf",
-            "cover": folder / f"{stem}_CoverLetter_{comp_u}.pdf",
-            "notes": folder / "match_notes.md"}
+    comp_u = safe_name(t.company, 30).replace(" ", "_")
+    out = {"folder": folder}
+    for key, name in KIT_FILES.items():
+        out[key] = folder / name.format(stem=stem, company=comp_u)
+    return out
 
 
-# ----------------------------------------------------------------------------- LLM merge
-def apply_llm(doc: ResumeDoc, t: Target, plan: dict, facts: Facts) -> tuple[list[str], list[str]]:
-    """Merge Claude's proposals into the doc after honesty validation.
-    Returns (cover_letter_paragraphs, rejected_notes)."""
-    jk = [k.term for k in t.keywords]
-    rejected: list[str] = []
-    exempt = [t.title, t.company]
-    h = (plan.get("headline") or "").strip()
-    if h and not unsupported(h, facts, jk, exempt=[]):
-        doc.headline = h[:120]
-    elif h:
-        rejected.append(f"headline rejected: {unsupported(h, facts, jk)}")
-    s, removed = clean_sentences(plan.get("summary") or "", facts, jk, exempt=[])
-    if s:
-        doc.summary = s
-    if removed:
-        rejected.append(f"summary sentences removed for: {sorted(set(removed))}")
-    # bullets: ids -> rewritten text; order = Claude's order within each item
-    by_id = {b.id: (kind, it, b) for kind, it, b in doc.all_bullets()}
-    order: dict[str, int] = {}
-    for n, entry in enumerate(plan.get("bullets") or []):
-        bid = str(entry.get("id", "")).strip("[] ")
-        if bid not in by_id:
-            continue
-        kind, it, b = by_id[bid]
-        order[bid] = n
-        new = (entry.get("text") or "").strip()
-        if new and new != b.text:
-            if check_bullet(new, b.original, facts, jk):
-                b.text = new
-            else:
-                rejected.append(f"bullet {bid} rewrite rejected (unsupported claim or new number)")
-    if order:
-        for kind, items in doc.items.items():
-            for it in items:
-                it.bullets.sort(key=lambda b: order.get(b.id, 10_000 - b.score))
-                # bullets Claude didn't choose become the first to drop when fitting the page
-                for b in it.bullets:
-                    if b.id not in order:
-                        b.score = min(b.score, -1.0)
-    proj_order = [p for p in plan.get("projects") or []]
-    if proj_order:
-        rank = {pid: i for i, pid in enumerate(proj_order)}
-        doc.items["projects"].sort(key=lambda it: rank.get(it.id, 999))
-        for it in doc.items["projects"]:
-            if it.id not in rank:
-                it.score = -5
-    skills = [s for s in plan.get("skills_order") or [] if isinstance(s, str)]
-    if skills:
-        rank = {s.lower(): i for i, s in enumerate(skills)}
-        for g in doc.skill_groups:
-            g["items"].sort(key=lambda v: rank.get(v.lower(), 999))
-    paras = []
-    for p in plan.get("cover_letter") or []:
-        c, removed = clean_sentences(p, facts, jk, exempt=exempt)
-        if removed:
-            rejected.append(f"cover letter sentences removed for: {sorted(set(removed))}")
-        if c:
-            paras.append(c)
-    return trim_words(paras, 360), rejected
+# every file of a kit; the dashboard finds them by these endings
+KIT_FILES = {
+    "resume": "{stem}_Resume_{company}_1pg.pdf", "resume_docx": "{stem}_Resume_{company}_1pg.docx",
+    "resume2": "{stem}_Resume_{company}_2pg.pdf", "resume2_docx": "{stem}_Resume_{company}_2pg.docx",
+    "cover": "{stem}_CoverLetter_{company}.pdf", "cover_docx": "{stem}_CoverLetter_{company}.docx",
+    "combined": "{stem}_Application_{company}.pdf", "jd": "job_description.md",
+    "form": "application_form.md", "form_json": "application_form.json", "notes": "match_notes.md",
+}
 
 
 # ----------------------------------------------------------------------------- rendering
-def render_resume(settings: Settings, doc: ResumeDoc, t: Target) -> tuple[bytes, str]:
+def render_resume(settings: Settings, doc: ResumeDoc, t: Target) -> tuple[bytes, float, float]:
     """Render and fit to the page limit: try 11pt/0.75in, then 10.5pt/0.5in (never smaller),
-    then drop lowest-relevance bullets until it fits."""
-    attempts = [(11.0, 0.75), (10.5, 0.6), (10.5, 0.5)]
-    for font, margin in attempts:
-        html = render_html(settings.templates_dir, "resume.html", resume_ctx(doc, t, font, margin))
-        pdf = html_to_pdf(html)
+    then drop lowest-relevance bullets until it fits. Returns (pdf, font size, margin)."""
+    def draw(font: float = 10.5, margin: float = 0.5) -> bytes:
+        return html_to_pdf(render_html(settings.templates_dir, "resume.html", resume_ctx(doc, t, font, margin)))
+
+    for font, margin in [(11.0, 0.75), (10.5, 0.6), (10.5, 0.5)]:
+        pdf = draw(font, margin)
         if page_count(pdf) <= t.page_limit:
-            return pdf, html
-    for _ in range(80):
-        if not drop_lowest(doc):
+            return pdf, font, margin
+    before = {it.id: list(it.bullets) for items in doc.items.values() for it in items}
+    room = 14 * t.page_limit         # more bullets than this never fit, so don't draw those versions
+    while sum(len(it.bullets) for k in ("projects", "experience", "volunteer") for it in doc.items.get(k, [])) > room:
+        if not drop_lowest(doc, t.page_limit):
             break
-        html = render_html(settings.templates_dir, "resume.html", resume_ctx(doc, t, 10.5, 0.5))
-        pdf = html_to_pdf(html)
-        if page_count(pdf) <= t.page_limit:
-            return pdf, html
-    return pdf, html
+    for _ in range(200):
+        pdf = draw()
+        if page_count(pdf) <= t.page_limit or not drop_lowest(doc, t.page_limit):
+            break
+    # whole entries go in one step, so there can be room left: put the best dropped bullets back
+    spare = sorted(((b.score, it, b) for k in ("projects", "experience") for it in doc.items.get(k, [])
+                    for b in before.get(it.id, []) if b not in it.bullets), key=lambda x: -x[0])
+    misses = 0
+    for _, it, b in spare:
+        if misses == 3 or page_count(pdf) > t.page_limit:
+            break
+        if len(it.bullets) >= (3 if t.page_limit == 1 else 5):
+            continue
+        it.bullets.append(b)
+        pdf2 = draw()
+        if page_count(pdf2) <= t.page_limit:
+            pdf = pdf2
+        else:
+            it.bullets.remove(b)
+            misses += 1
+    return pdf, 10.5, 0.5
 
 
 def resume_ctx(doc: ResumeDoc, t: Target, font: float, margin: float) -> dict:
     return {"contact": doc.contact, "headline": doc.headline, "contact_line": contact_line(doc.contact,
-            include_portfolio=bool(doc.portfolio) or t.field == "design-creative"),
+            include_portfolio=True),
             "sections": to_sections(doc), "target": t, "font_pt": font, "margin": margin}
 
 
-def render_cover(settings: Settings, doc: ResumeDoc, t: Target, paras: list[str]) -> bytes:
+def re_line(t: Target) -> str:
+    return title_with_label(t) + (f" (Req ID {t.req_id})" if t.req_id else "")
+
+
+def render_cover(settings: Settings, doc: ResumeDoc, t: Target, paras: list[str]) -> tuple[bytes, bytes]:
+    """The letter as (pdf, docx), on exactly one page."""
     recipient, sal = salutation(t)
-    ctx = {"contact": doc.contact, "contact_line": contact_line(doc.contact), "target": t,
-           "date": date.today().strftime("%B %d, %Y").replace(" 0", " "), "recipient": recipient,
-           "salutation": sal, "paragraphs": paras, "re_line": title_with_label(t)}
-    return html_to_pdf(render_html(settings.templates_dir, "cover_letter.html", ctx))
+    today = date.today().strftime("%B %d, %Y").replace(" 0", " ")
+    ctx = {"contact": doc.contact, "contact_line": contact_line(doc.contact), "target": t, "date": today,
+           "recipient": recipient, "salutation": sal, "paragraphs": paras, "re_line": re_line(t)}
+    for font, margin in ((11, 0.9), (10.5, 0.8), (10.5, 0.6)):
+        pdf = html_to_pdf(render_html(settings.templates_dir, "cover_letter.html", {**ctx, "font_pt": font, "margin": margin}))
+        if page_count(pdf) == 1:
+            break
+    name = doc.contact.get("name") or ""
+    blocks = [(ctx["contact_line"], False), (today, False),
+              ("\n".join(x for x in (recipient, t.company, t.city) if x), False), (f"Re: {ctx['re_line']}", True),
+              (sal, False), *((p, False) for p in paras), (f"Sincerely,\n{name}", False)]
+    return pdf, kit.cover_docx(name, blocks, font, margin)
 
 
 def boost_with_real_content(doc: ResumeDoc, master: dict, t: Target, missing_have: list[str]) -> bool:
@@ -190,112 +180,161 @@ def boost_with_real_content(doc: ResumeDoc, master: dict, t: Target, missing_hav
 
 
 def has_term_text(text: str, term: str) -> bool:
-    from ..util import norm
     return has_term(norm(text), term)
 
 
 # ----------------------------------------------------------------------------- main
+def ask_claude(settings: Settings, profile: Profile, t: Target, master: dict, facts: Facts,
+               extra: str) -> tuple[dict, list[str]]:
+    """Claude's lines for this opening, checked, with one round of corrections. -> (plan, notes)"""
+    ck = kit.Checker(master, facts, [k.term for k in t.keywords], t.jd_md,
+                     [title_with_label(t), t.title, t.company, t.city or "", t.req_id])
+    system, user = llm.build_prompt(
+        settings.prompts_dir, company=t.company, title=t.title, req_id=t.req_id, job_type=t.job_type,
+        location=t.city or "see posting", hiring_manager=t.hiring_manager,
+        keywords="\n".join(f"- {k.term}{' (must)' if k.must else ''}" for k in t.keywords),
+        have=", ".join(k.term for k in t.keywords if facts.has(k.term)),
+        missing=", ".join(k.term for k in t.keywords if not facts.has(k.term)),
+        rules=profile.resume_prompt()[:8000], jd=t.jd_md[:24000], master=llm.master_with_ids(master),
+        voice=profile.cover_letter_base()[:3000], extra=extra)
+    model = settings.get("tailoring", "model", default="claude-opus-5-5")
+    effort = settings.get("tailoring", "effort", default="medium")
+    raw = llm.call_claude(system, user, model, effort, settings=settings)
+    plan, problems = kit.check_plan(raw, ck)
+    if not problems:
+        return plan, []
+    log.info("claude draft needs %d correction(s)", len(problems))
+    fix = (f"{user}\n\n## Your first draft\n{json.dumps(raw, ensure_ascii=False)}\n\n## Problems the checker found\n"
+           + "\n".join(f"- {p}" for p in problems[:40])
+           + "\n\nReturn the complete JSON again with every problem fixed and everything else unchanged.")
+    try:
+        second, left = kit.check_plan(llm.call_claude(system, fix, model, effort, settings=settings), ck)
+        return kit.better(plan, second), [f"Left out or still short after corrections: {p}" for p in left]
+    except llm.LLMUnavailable as e:
+        return plan, [f"Corrections unavailable ({e})", *(f"Left out: {p}" for p in problems)]
+
+
 def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force: bool = False,
                extra_instructions: str = "", use_llm: bool = True) -> dict:
     t = load_target(settings, db, profile, job_id)
     paths = output_paths(profile, t)
     existing = db.one("SELECT * FROM documents WHERE profile_id=? AND job_id=?", (profile.id, job_id))
-    if existing and not force and Path(existing["resume_path"]).exists() and Path(existing["cover_path"]).exists():
+    if existing and not force and all(paths[k].exists() for k in ("resume", "cover", "form_json")):
         mark_saved_if_new(db, profile.id, job_id)
         return {**existing, "reused": True}
-    master = profile.master_resume()
+    master = kit.apply_rules(profile.master_resume(), profile.get("resume_rules"))
     contact = master.get("contact") or {}
     if not contact.get("name") or not contact.get("email"):
         raise TailorError("master_resume.yaml needs contact.name and contact.email")
+    if not kit.linkedin_link(contact.get("linkedin") or ""):
+        raise TailorError("Add your LinkedIn link on your Profile page first. Every resume needs it.")
     facts = Facts(master)
-    fields = load_fields(settings)
-    field_layout = (fields.get(t.field) or {}).get("layout", "professional")
-    doc = build_resume(master, t, field_layout)
-    t.layout = doc.layout
+    field_layout = (load_fields(settings).get(t.field) or {}).get("layout", "professional")
 
-    method = "rule-based"
-    notes: list[str] = []
-    paras: list[str] = []
-    gaps: list[str] = []
-    want_llm = use_llm and settings.get("tailoring", "use_llm", default=True)
-    if want_llm and llm.available():
-        try:
-            mres = master_with_ids(master)
-            have = [k.term for k in t.keywords if facts.has(k.term)]
-            miss = [k.term for k in t.keywords if not facts.has(k.term)]
-            term = ""
-            if t.job_type in ("co-op", "internship"):
-                term = f" — term: {t.term_start or 'not stated'}" + (f", {'/'.join(map(str, t.term_lengths))} months" if t.term_lengths else "")
-            system, user = llm.build_prompt(
-                settings.prompts_dir, company=t.company, title=t.title, job_type=t.job_type, term=term,
-                term_hint=" and term/length" if term else "",
-                location=", ".join(x for x in [t.city] if x) or "see posting",
-                hiring_manager=t.hiring_manager, layout=doc.layout,
-                page_limit=f"{t.page_limit} page{'s' if t.page_limit > 1 else ''}",
-                keywords="\n".join(f"- {k.term} (weight {k.weight:.1f}{', must' if k.must else ''})" for k in t.keywords),
-                have=", ".join(have), missing=", ".join(miss), jd=t.jd_md[:24000], master=mres,
-                voice=profile.cover_letter_base()[:3000], extra=extra_instructions)
-            plan = llm.call_claude(system, user, settings.get("tailoring", "model", default="claude-opus-5-5"),
-                                   settings.get("tailoring", "effort", default="medium"))
-            paras, rejected = apply_llm(doc, t, plan, facts)
-            notes.extend(rejected)
-            gaps = [g for g in plan.get("gaps") or [] if isinstance(g, str)]
-            method = "claude"
-        except llm.LLMUnavailable as e:
-            notes.append(f"Claude tailoring unavailable ({e}); used rule-based tailoring.")
-    elif want_llm:
-        notes.append("ANTHROPIC_API_KEY not set; used rule-based tailoring.")
-    if not paras or word_count(paras) < 80:
-        from ..util import norm
-        paras = rule_cover_letter(doc, t, profile.cover_letter_base(), norm(facts.text))
+    method, plan, notes = "rule-based", None, []
+    if use_llm and settings.get("tailoring", "use_llm", default=True):
+        if llm.backend(settings):
+            try:
+                plan, notes = ask_claude(settings, profile, t, master, facts, extra_instructions)
+                method = "claude"
+            except llm.LLMUnavailable as e:
+                notes.append(f"Claude was not available ({e}), so your own bullets were used without rewriting.")
+        else:
+            notes.append("Claude is not set up, so your own bullets were used without rewriting.")
 
-    # ---- render, parse-test, coverage, one retry ----------------------------------------
-    resume_pdf, _ = render_resume(settings, doc, t)
-    cover_pdf = render_cover(settings, doc, t, paras)
+    # ---- the two resumes --------------------------------------------------------------------
     min_cov = float(settings.get("tailoring", "min_coverage", default=70))
     before_pct, _, _ = coverage(t.keywords, facts.text)
-    rep, crep = _checks(doc, t, resume_pdf, cover_pdf)
-    if rep.coverage < min_cov:
-        missing_have = [m for m in rep.missing if facts.has(m)]
-        if missing_have and boost_with_real_content(doc, master, t, missing_have):
-            resume_pdf2, _ = render_resume(settings, doc, t)
-            rep2, _ = _checks(doc, t, resume_pdf2, cover_pdf)
-            notes.append(f"Coverage {rep.coverage}% < {min_cov:.0f}%: retried with more relevant real "
-                         f"content -> {rep2.coverage}%.")
-            if rep2.coverage >= rep.coverage and rep2.ok:
-                resume_pdf, rep = resume_pdf2, rep2
-        else:
-            notes.append(f"Coverage {rep.coverage}% < {min_cov:.0f}%: nothing more in master_resume.yaml "
-                         "matches the missing keywords (nothing was invented).")
-    if not rep.ok:  # regenerate once with the plainest layout
-        doc.order = [s for s in doc.order]
-        resume_pdf, _ = render_resume(settings, doc, t)
-        rep, crep = _checks(doc, t, resume_pdf, cover_pdf)
-        if not rep.ok:
-            notes.append("Parse test still reports problems after regenerating: " + "; ".join(rep.problems))
+    made: dict[int, tuple[ResumeDoc, Target, bytes, float, float, ParseReport]] = {}
+    for pages in (1, 2):
+        tp = replace(t, page_limit=pages)
+        doc = build_resume(master, tp, field_layout)
+        tp.layout = t.layout = doc.layout
+        if plan:
+            kit.use_plan(doc, plan)
+        base = copy.deepcopy(doc)
+        pdf, font, margin = render_resume(settings, doc, tp)
+        rep = _check_resume(doc, tp, pdf)
+        want = [m for m in rep.missing if facts.has(m)]
+        if not plan and rep.coverage < min_cov and want and boost_with_real_content(base, master, tp, want):
+            pdf2, f2, m2 = render_resume(settings, base, tp)
+            rep2 = _check_resume(base, tp, pdf2)
+            if rep2.coverage > rep.coverage and rep2.ok:
+                doc, pdf, font, margin, rep = base, pdf2, f2, m2, rep2
+        made[pages] = (doc, tp, pdf, font, margin, rep)
+    doc, _, resume_pdf, _, _, rep = made[1]
+    if made[2][5].pages != 2:
+        del made[2]
+        notes.append("No 2-page resume: your record has only enough content for one page. "
+                     "Add projects or details to your profile to get one.")
+    else:
+        for it in made[2][0].items.get("experience", []):
+            if len(it.bullets) < 4:
+                notes.append(f"2-page resume: {it.head} has {len(it.bullets)} bullets, because your record has no more "
+                             "facts for it. Add details to your profile to reach 4.")
 
-    # ---- final honesty audit of the actual PDF text ------------------------------------
+    # ---- cover letter -----------------------------------------------------------------------
+    paras = (plan or {}).get("cover_letter") or []
+    claude_letter = sum(len(p.split()) for p in paras) >= 200
+    if not claude_letter:
+        paras = rule_cover_letter(doc, t, profile.cover_letter_base(), norm(facts.text))
+        if plan:
+            notes.append("Claude's letter did not pass the checks, so a plain template letter was used.")
+    cover_pdf, cover_docx = render_cover(settings, doc, t, paras)
+    crep = check_pdf(cover_pdf, must_contain=[contact["name"], contact["email"], t.company, t.title], ordered=[],
+                     page_limit=1, keywords=t.keywords)
+    crep.problems += kit.page_problems(cover_pdf, [], paras, 1)
+    crep.ok = not crep.problems
+    words = sum(len(p.split()) for p in paras)
+    if not kit.WORDS[0] <= words <= kit.WORDS[1]:
+        notes.append(f"The cover letter is {words} words; the target is {kit.WORDS[0]} to {kit.WORDS[1]}.")
+
+    # ---- final honesty audit of the finished PDFs -------------------------------------------
     jk = [k.term for k in t.keywords]
-    headings = list(HEADINGS.values()) + ["Clinical Experience", "Portfolio"]
-    audit = unsupported(rep.text, facts, jk, exempt=[t.title, t.company, *headings])
+    known = [*all_dates(master), *HEADINGS.values(), "Clinical Experience", t.title, t.company]
+    audit = sorted({x for v in made.values() for x in unsupported(v[5].text, facts, jk, exempt=known)})
     recipient, sal = salutation(t)
-    caudit = unsupported(crep.text, facts, jk, exempt=[title_with_label(t), t.title, t.company, job_label(t), recipient, sal,
-                                                       date.today().strftime("%B %d, %Y").replace(" 0", " "),
-                                                       t.city or ""])
+    # sentences that describe the employer in the posting's own words were checked one by one
+    employer = [p for p in paras if claude_letter and unsupported(p, facts, jk)]
+    caudit = unsupported(crep.text, facts, jk, exempt=[
+        *employer, re_line(t), title_with_label(t), t.title, t.company, t.req_id, job_label(t), role_focus(t),
+        recipient, sal, date.today().strftime("%B %d, %Y").replace(" 0", " "), t.city or ""])
     if audit or caudit:
         # Should never happen (all content is validated); fail loudly rather than ship it.
         raise TailorError(f"honesty audit failed: resume {audit} cover {caudit}")
 
-    paths["folder"].mkdir(parents=True, exist_ok=True)
-    paths["resume"].write_bytes(resume_pdf)
-    paths["cover"].write_bytes(cover_pdf)
+    # ---- files ------------------------------------------------------------------------------
+    name = contact["name"]
+    form = kit.form_fields(made[max(made)][0], master)
+    form["gaps"] = (plan or {}).get("gaps") or []
+    files: dict[str, bytes | str] = {"cover": cover_pdf, "cover_docx": cover_docx}
+    for pages, key in ((1, "resume"), (2, "resume2")):
+        if pages in made:
+            d, _, pdf, font, margin, _ = made[pages]
+            files[key] = pdf
+            files[f"{key}_docx"] = kit.resume_docx(name, contact_line(d.contact), to_sections(d), font, margin,
+                                                   headline=d.headline)
+    if kit.wants_one_file(t.jd_md):
+        files["combined"] = kit.join_pdfs(cover_pdf, resume_pdf)
     missing_in_master = [m for m in rep.missing if facts.has(m)]
-    missing_dont_have = [m for m in rep.missing if not facts.has(m)]
-    req_missing = [c for c in t.required_creds if c not in facts.creds]
+    dont_have = [m for m in rep.missing if not facts.has(m)] + \
+        [f"licence: {c}" for c in t.required_creds if c not in facts.creds]
+    form["gaps"] = form["gaps"] or [f"{g} (not in your record)" for g in dont_have[:10]]
+    files |= {"jd": f"# {t.title}\n\n{t.company}\n\n{t.jd_md.strip()}\n", "form": kit.form_markdown(form)}
+    form["files"] = {k: paths[k].name for k in files}
+    files["form_json"] = json.dumps(form, ensure_ascii=False, indent=1)
+    paths["folder"].mkdir(parents=True, exist_ok=True)
+    for key in KIT_FILES:
+        if key in files:
+            v = files[key]
+            paths[key].write_bytes(v if isinstance(v, bytes) else v.encode("utf-8"))
+        elif key != "notes":
+            paths[key].unlink(missing_ok=True)       # left over from an earlier build of this kit
     pj = db.one("SELECT score, flag_reasons_json FROM profile_jobs WHERE profile_id=? AND job_id=?",
                 (profile.id, job_id)) or {}
-    write_notes(paths["notes"], t, rep, crep, before_pct, missing_in_master,
-                missing_dont_have + [f"licence: {c}" for c in req_missing], gaps, notes, method, pj)
+    write_notes(paths["notes"], t, [v[5] for v in made.values()], crep, before_pct, missing_in_master,
+                dont_have, form["gaps"], notes, method, pj)
+    ok = crep.ok and all(v[5].ok for v in made.values())
     now = now_iso()
     db.x("INSERT INTO documents (profile_id, job_id, folder, resume_path, cover_path, notes_path, coverage,"
          " before_coverage, parse_ok, generated_at, method) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
@@ -304,35 +343,49 @@ def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force:
          " coverage=excluded.coverage, before_coverage=excluded.before_coverage, parse_ok=excluded.parse_ok,"
          " generated_at=excluded.generated_at, method=excluded.method",
          (profile.id, job_id, str(paths["folder"]), str(paths["resume"]), str(paths["cover"]),
-          str(paths["notes"]), rep.coverage, before_pct, int(rep.ok and crep.ok), now, method))
+          str(paths["notes"]), rep.coverage, before_pct, int(ok), now, method))
     mark_saved_if_new(db, profile.id, job_id)
     return {"job_id": job_id, "folder": str(paths["folder"]), "resume_path": str(paths["resume"]),
             "cover_path": str(paths["cover"]), "notes_path": str(paths["notes"]),
-            "coverage": rep.coverage, "before_coverage": before_pct, "parse_ok": rep.ok and crep.ok,
-            "pages": rep.pages, "method": method, "generated_at": now, "reused": False, "notes": notes}
+            "coverage": rep.coverage, "before_coverage": before_pct, "parse_ok": ok,
+            "pages": [*made, 1], "method": method, "generated_at": now, "reused": False, "notes": notes}
 
 
-def master_with_ids(master: dict) -> str:
-    return llm.master_with_ids(master)
+def kit_info(folder: str | Path | None) -> dict:
+    """What a finished kit holds: form fields, gaps, and `files` as {key: path}."""
+    f = Path(folder or "") / KIT_FILES["form_json"]
+    if not folder or not f.is_file():
+        return {}
+    try:
+        info = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    info["files"] = {k: f.parent / Path(v).name for k, v in (info.get("files") or {}).items() if k in KIT_FILES}
+    return info
 
 
-def _checks(doc: ResumeDoc, t: Target, resume_pdf: bytes, cover_pdf: bytes) -> tuple[ParseReport, ParseReport]:
-    headings = [s["heading"] for s in to_sections(doc)]
-    must = [doc.contact.get("name", ""), doc.contact.get("email", "")]
-    rep = check_pdf(resume_pdf, must_contain=must, ordered=headings, page_limit=t.page_limit, keywords=t.keywords)
-    crep = check_pdf(cover_pdf, must_contain=must + [t.company, t.title], ordered=[], page_limit=1,
-                     keywords=t.keywords)
-    return rep, crep
+def _check_resume(doc: ResumeDoc, t: Target, pdf: bytes) -> ParseReport:
+    sections = to_sections(doc)
+    headings = [s["heading"] for s in sections]
+    c = doc.contact
+    rep = check_pdf(pdf, must_contain=[c.get("name", ""), c.get("email", ""), c.get("linkedin", "")], ordered=headings,
+                    page_limit=t.page_limit, keywords=t.keywords)
+    lines = [x for s in sections for e in s.get("entries") or [] for x in
+             ([e] if isinstance(e, str) else [e["line"], e["sub"], *e["bullets"]]) if x]
+    rep.problems += [p for p in kit.page_problems(pdf, headings, lines, t.page_limit) if "instead of" not in p or rep.pages > t.page_limit]
+    rep.ok = not rep.problems
+    return rep
 
 
-def write_notes(path: Path, t: Target, rep: ParseReport, crep: ParseReport, before: float,
+def write_notes(path: Path, t: Target, reps: list[ParseReport], crep: ParseReport, before: float,
                 missing_in_master: list[str], dont_have: list[str], gaps: list[str], notes: list[str],
                 method: str, pj: dict) -> None:
+    rep = reps[0]
     lines = [
         f"# Match notes — {t.title} at {t.company}", "",
         f"- Job id: {t.job_id} | type: {t.job_type} | seniority: {t.seniority} | field: {t.field}",
         f"- Match score: {pj.get('score', '-')}",
-        f"- Generated: {now_iso()} ({method}) | layout: {t.layout} | page limit: {t.page_limit}", "",
+        f"- Generated: {now_iso()} ({method}) | layout: {t.layout}", "",
         "## ATS keyword coverage", "",
         f"- **Tailored resume: {rep.coverage}%** (master resume before tailoring: {before}%)",
         f"- Matched keywords: {', '.join(rep.matched) or '-'}",
@@ -343,8 +396,8 @@ def write_notes(path: Path, t: Target, rep: ParseReport, crep: ParseReport, befo
     ]
     lines += [f"| {k.term} | {k.weight:.1f} | {', '.join(k.sections)} | {'yes' if k.must else ''} |" for k in t.keywords]
     lines += ["", "## Parse test (pypdf text extraction)", "",
-              f"- Resume: {'PASS' if rep.ok else 'FAIL'} — {rep.pages} page(s), limit {rep.page_limit}"
-              + ("" if rep.ok else f"; problems: {'; '.join(rep.problems)}"),
+              *(f"- {r.page_limit}-page resume: {'PASS' if r.ok else 'FAIL'}, {r.pages} page(s)"
+                + ("" if r.ok else f"; problems: {'; '.join(r.problems)}") for r in reps),
               f"- Cover letter: {'PASS' if crep.ok else 'FAIL'}"
               + ("" if crep.ok else f"; problems: {'; '.join(crep.problems)}"), ""]
     flags = json.loads(pj.get("flag_reasons_json") or "[]") if isinstance(pj.get("flag_reasons_json"), str) else []

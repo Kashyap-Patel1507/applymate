@@ -154,7 +154,7 @@
     const win = window.open('about:blank', '_blank');
     $$('[data-apply-mode]', ch).forEach(x => { x.disabled = true; x.classList.toggle('on', x === opt); });
     status.className = 'ac-status sm working';
-    status.textContent = mode === 'tailored' ? 'Building your resume & cover letter for this job… (up to a minute)' : 'Opening the application page…';
+    status.textContent = mode === 'tailored' ? 'Building your resume & cover letter for this job… (up to 5 minutes; keep this page open)' : 'Opening the application page…';
     const res = await post(jobUrl(ctx, 'apply'), { mode });
     $$('[data-apply-mode]', ch).forEach(x => { x.disabled = false; });
     if (!res.ok) {
@@ -286,7 +286,7 @@
     buttons.forEach(b => { b.disabled = true; });
     btn && btn.classList.add('busy');
     status.className = 'genstatus working';
-    status.textContent = 'Generating resume & cover letter… (can take up to a minute)';
+    status.textContent = 'Writing your resume & cover letter… (up to 5 minutes; keep this page open)';
     const res = await post(`/p/${box.dataset.profile}/job/${box.dataset.job}/generate`,
       { force: (hadDocs || instructions) ? '1' : '', instructions: instructions || '' });
     if (res.ok) {
@@ -310,6 +310,15 @@
     if (!f) return;
     e.preventDefault();
     generate($(`.docbtns[data-job="${f.dataset.job}"]`), $('textarea', f).value);
+  });
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-copy]');
+    if (!b) return;
+    const pre = $('pre', b.closest('.cp'));
+    try { await navigator.clipboard.writeText(pre.textContent); b.textContent = 'Copied'; }
+    catch { getSelection().selectAllChildren(pre); b.textContent = 'Selected: press Cmd/Ctrl+C'; }
+    setTimeout(() => { b.textContent = 'Copy'; }, 2000);
   });
 
   // ------------------------------------------------------------ misc

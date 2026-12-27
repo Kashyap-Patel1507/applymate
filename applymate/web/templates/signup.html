@@ -34,6 +34,8 @@
       <label>Confirm password* <input name="password2" type="password" minlength="10" required autocomplete="new-password"></label>
       <h2 class="span2">What you're looking for</h2>
       <label>Email <input name="email" type="email" value="{{ prefill.email or '' }}" autocomplete="email"></label>
+      <label>LinkedIn profile link* <input name="linkedin" value="{{ prefill.linkedin or '' }}" required placeholder="linkedin.com/in/your-name" pattern=".*[lL]inked[iI]n\.com/in/.+" title="Your profile link, like linkedin.com/in/your-name">
+        <span class="muted sm">Goes in the contact line of every resume.</span></label>
       <label>City <input name="city" value="{{ prefill.city or '' }}" placeholder="e.g. Toronto"></label>
       <label class="span2">Target job titles (comma-separated) <input name="target_titles" value="{{ prefill.target_titles or '' }}" placeholder="e.g. Data Analyst, Software Engineer Intern"></label>
       <label class="span2">Skills (comma-separated) <input name="skills" value="{{ prefill.skills or '' }}" placeholder="e.g. SQL, Python, Excel"></label>

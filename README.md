@@ -86,6 +86,17 @@ Section order is chosen per job:
 | retail / hospitality / customer service | Summary, Experience, Skills, Availability |
 | creative | as above plus a Portfolio line |
 
+## Connected accounts
+
+On **Connected accounts** in the dashboard, each person can add:
+
+- **GitHub**: public projects and their READMEs, through GitHub's public API.
+- **Portfolio**: projects on their own site, including ones stored in the page's scripts (read as text, never run).
+  robots.txt is respected and private network addresses are refused.
+
+Nothing is added to `master_resume.yaml` until the person ticks it. The version before the last change is kept as
+`master_resume.previous.yaml`.
+
 ## 3. Fetching jobs
 
 ```bash
@@ -170,30 +181,39 @@ applymate tailor --company "RBC"                 # every match at a company
 applymate tailor 123 --force --instructions "lead with the WFCU co-op"
 ```
 
-Output goes to `profiles/<id>/applications/<Company>/<JobTitle>_<jobid>/`:
+Each kit is saved in `profiles/<id>/applications/<Company>/<Job title>_<job id>/`:
 
-* `<First>_<Last>_Resume_<Company>.pdf`: one column, Calibri/Arial at 10.5–11pt, Letter, 0.5–0.75"
-  margins, real selectable text. One page for student/entry roles, up to two otherwise. When
-  it's too long, the least relevant bullets are dropped; the font never goes below 10.5pt.
-* `<First>_<Last>_CoverLetter_<Company>.pdf`: at most ~350 words. Uses the exact title, job
-  type and term, 2–3 real examples and your top keywords.
-* `match_notes.md`: keyword coverage before and after, matched keywords, missing keywords
-  split into *"in your master resume but didn't fit"* and *"you don't have this"*, the
-  pypdf parse test result, and **gaps**.
+* `<First>_<Last>_Resume_<Company>_1pg` and `_2pg`, each as PDF and Word: one column, standard headings, no tables
+  or headers and footers. The 2-page version is skipped when the record has only enough content for one page.
+* `<First>_<Last>_CoverLetter_<Company>`, PDF and Word: one page, 300 to 400 words when Claude writes it.
+* `<First>_<Last>_Application_<Company>.pdf`: letter and resume together, when the posting asks for one file.
+* `application_form.md`: every job field and the skills line, ready to paste. The dashboard has Copy buttons for them.
+* `job_description.md`: the posting, word for word.
+* `match_notes.md`: keyword coverage, the PDF checks and the gaps to prepare for.
 
-Every PDF is re-read with pypdf to confirm the name, email and sections come out readable and in
-order. If coverage is under 70%, the builder retries once with more relevant real content.
-Existing files are reused unless you pass `--force`. Generating documents moves the job to
-**saved** in the tracker if it was **new**.
+A LinkedIn link is required, because it goes in the contact line of every resume. Sign-up asks for it, and it can be
+changed under **Profile & resume**.
 
-**Claude tailoring (optional).** With `ANTHROPIC_API_KEY` set, ApplyMate asks Claude
-(`claude-opus-5-5`, prompts in `prompts/*.md`) to choose and order bullets, rephrase them in the
-job's vocabulary, and draft the summary and cover letter. Requests use the API's server-side
-refusal fallback, so a declined request is retried on a fallback model within the same call.
-Every proposal is then checked against your master resume. A skill, licence or number you don't
-have is removed, and a rewritten bullet may not add numbers. A final audit re-reads the PDF
-text, and the build fails rather than ship an unsupported claim. Without a key (or with
-`--no-llm`), tailoring is deterministic and rule-based.
+**Your own instructions.** The box under **Profile & resume** (saved as `resume_prompt.md`) is given to Claude for
+every kit. Rules that must always hold go in `profile.yaml`:
+
+```yaml
+resume_rules:
+  never_include: [data entry]              # jobs or projects with this in their name
+  under_experience: {TASK: Beta Labs}   # projects that belong to a job
+  experience_order: [Acme, Beta Labs]
+  leave_out_sections: [volunteer]
+```
+
+**Who writes it.** With `ANTHROPIC_API_KEY` in `.env`, ApplyMate uses the Claude API. Without a key, and only on a
+private install (`dashboard.require_login: false`), it uses Claude Code if it is signed in on this computer, which
+counts toward that person's Claude plan. Turn that off with `tailoring.claude_code: false`. Claude gets the record
+without contact details, the posting and the instructions. It has no tools. The prompts are in `prompts/*.md`.
+
+Every line is checked: numbers and tools must come from the same job or project, and nothing may be claimed that is
+not in the record. Failed lines get one round of corrections and are then left out. The finished PDFs are audited
+again, and the build stops rather than ship an unsupported claim. Without Claude (or with `--no-llm`), the person's
+own bullets are used, ranked for the job but not rewritten, and the letter comes from a shorter template.
 
 ## 6. Dashboard
 

@@ -27,14 +27,16 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from ..config import Settings, load_fields, yaml_loads
+from ..config import Settings, dump_yaml, load_fields, yaml_loads
 from ..db import DB
+from ..docs.builder import kit_info
+from ..docs.kit import linkedin_link
 from ..logging_setup import get_logger
 from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_profile,
                         list_profiles, load_profile)
 from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, search
 from ..store import read_jd
-from .. import copilot
+from .. import connectors, copilot
 from ..tracker import (STATUSES, TrackerError, applications_by_company, applied_count, closing_soon, list_by_status,
                        marks, record_submission, set_mark,
                        set_status, stats)
@@ -48,7 +50,10 @@ HERE = Path(__file__).parent
 MAX_UPLOAD = 8 * 1024 * 1024
 
 
-def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
+LINKEDIN_HELP = "Enter your LinkedIn profile link, like linkedin.com/in/your-name. It goes on every resume."
+
+
+def create_app(settings: Settings, db: DB | None = None, connector_http=connectors.client) -> FastAPI:
     db = db or DB(settings.db_path)
     app = FastAPI(title="ApplyMate", docs_url=None, redoc_url=None, openapi_url=None)
     secure = bool(settings.get("dashboard", "require_login", default=False))
@@ -250,6 +255,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         upload_dir().mkdir(parents=True, exist_ok=True)
         (upload_dir() / f"{token}.pdf").write_bytes(data)
         prefill = {"resume_token": token, "name": pf["name"], "email": pf["email"], "city": pf["city"],
+                   "linkedin": (parsed["master_resume"].get("contact") or {}).get("linkedin") or "",
                    "skills": ", ".join(pf["skills"]), "target_titles": ", ".join(pf["target_titles"]),
                    "certifications_licences": ", ".join(pf["certifications_licences"]),
                    "fields": pf["fields"], "master_yaml": json.dumps(parsed["master_resume"])}
@@ -258,7 +264,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
     @app.post("/signup")
     def signup(request: Request, csrf: str = Form(None), username: str = Form(...), password: str = Form(...),
                password2: str = Form(...), name: str = Form(...), email: str = Form(""), city: str = Form(""),
-               target_titles: str = Form(""), skills: str = Form(""),
+               linkedin: str = Form(""), target_titles: str = Form(""), skills: str = Form(""),
                fields_sel: list[str] = Form([]), job_types: list[str] = Form([]),
                seniority: list[str] = Form([]), certifications_licences: str = Form(""),
                anywhere: str = Form(""), master_yaml: str = Form(""), resume_token: str = Form("")):
@@ -268,7 +274,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         if not allow_signup:
             raise HTTPException(403, "sign-ups are closed on this server")
         username = username.strip().lower()
-        keep = {"name": name, "email": email, "city": city, "target_titles": target_titles, "skills": skills,
+        keep = {"name": name, "email": email, "city": city, "linkedin": linkedin, "target_titles": target_titles, "skills": skills,
                 "certifications_licences": certifications_licences, "fields": fields_sel,
                 "master_yaml": master_yaml, "username": username, "resume_token": resume_token}
         problem = None
@@ -282,6 +288,8 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
             problem = "The two passwords don't match."
         elif not name.strip():
             problem = "Enter your full name."
+        elif not linkedin_link(linkedin):
+            problem = LINKEDIN_HELP
         if problem:
             return signup_form(request, keep, error=problem, status=400)
         split = lambda v: [x.strip() for x in v.split(",") if x.strip()]
@@ -299,6 +307,9 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
                 master = None
         try:
             p = create_profile(settings, name.strip(), username, email, city, data, master)
+            m = connectors.read_master(p)
+            m.setdefault("contact", {})["linkedin"] = linkedin_link(linkedin)
+            dump_yaml(m, p.path("master_resume.yaml"))
             auth.add_user(settings, username, password, [p.id])
         except (ProfileError, ValueError) as e:
             return signup_form(request, keep, error=str(e), status=400)
@@ -357,15 +368,36 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
     def public_job_pane(request: Request, job_id: int):
         return render(request, "_public_pane.html", public_job(job_id))
 
+    def resume_settings(p: Profile) -> dict:
+        return {"linkedin": (connectors.read_master(p).get("contact") or {}).get("linkedin") or "",
+                "resume_prompt": p.resume_prompt()}
+
+    @app.post("/p/{pid}/resume-settings")
+    def save_resume_settings(request: Request, pid: str, csrf: str = Form(None), linkedin: str = Form(""),
+                             resume_prompt: str = Form("")):
+        """The LinkedIn link every resume carries, and the person's own instructions for their documents."""
+        check_post(request, csrf)
+        p = profile_for(request, pid)
+        link = linkedin_link(linkedin)
+        if not link:
+            return RedirectResponse(f"/p/{pid}/profile?linkedin=bad#resume-settings", 303)
+        master = connectors.read_master(p)
+        if (master.get("contact") or {}).get("linkedin") != link:
+            master["contact"] = {**(master.get("contact") or {}), "linkedin": link}
+            connectors.write_master(p, master)
+        p.path("resume_prompt.md").write_text(resume_prompt.replace("\r\n", "\n")[:8000], encoding="utf-8")
+        return RedirectResponse(f"/p/{pid}/profile?linkedin=ok#resume-settings", 303)
+
     @app.get("/p/{pid}/profile", response_class=HTMLResponse)
-    def edit_profile(request: Request, pid: str, created: int = 0):
+    def edit_profile(request: Request, pid: str, created: int = 0, linkedin: str = ""):
         p = profile_for(request, pid)
         return render(request, "profile_edit.html", {
-            "p": p, "created": created,
+            "p": p, "created": created, "settings_note": {"ok": "Saved.", "bad": LINKEDIN_HELP}.get(linkedin),
+            "settings_ok": linkedin == "ok",
             "profile_yaml": p.path("profile.yaml").read_text(encoding="utf-8"),
             "master_yaml": p.path("master_resume.yaml").read_text(encoding="utf-8")
             if p.path("master_resume.yaml").exists() else "",
-            "cover_base": p.cover_letter_base(), "has_resume": p.original_resume.is_file(),
+            "cover_base": p.cover_letter_base(), "has_resume": p.original_resume.is_file(), **resume_settings(p),
             "apps": applications_by_company(db, p.id)})
 
     @app.post("/p/{pid}/profile")
@@ -381,7 +413,7 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         except Exception as e:
             return render(request, "profile_edit.html", {"p": p, "error": f"Not saved: {e}",
                                                          "profile_yaml": profile_yaml, "master_yaml": master_yaml,
-                                                         "cover_base": cover_base,
+                                                         "cover_base": cover_base, **resume_settings(p),
                                                          "has_resume": p.original_resume.is_file(),
                                                          "apps": applications_by_company(db, p.id)}, 400)
         p.path("profile.yaml").write_text(profile_yaml, encoding="utf-8")
@@ -448,7 +480,8 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         events = db.q("SELECT status, at, note FROM application_events WHERE profile_id=? AND job_id=? ORDER BY at",
                       (p.id, job_id))
         sub = db.one("SELECT mode, chosen_at FROM submissions WHERE profile_id=? AND job_id=?", (p.id, job_id))
-        return {"j": j, "jd_html": md.render(body), "doc": d, "notes_html": md.render(notes_md),
+        kit = kit_info(d["folder"]) if d and safe_doc_path(p, d.get("resume_path")) else {}
+        return {"j": j, "jd_html": md.render(body), "doc": d, "kit": kit, "notes_html": md.render(notes_md),
                 "sub": sub, "has_resume": p.original_resume.is_file(),
                 "sources": sources, "events": events, "breakdown": _breakdown(j, settings)}
 
@@ -561,7 +594,8 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         if not d:
             raise HTTPException(404, "Not generated yet")
         if kind == "zip":
-            files = [safe_doc_path(p, d.get(k)) for k in ("resume_path", "cover_path")]
+            files = [safe_doc_path(p, f) for f in kit_info(d["folder"]).get("files", {}).values()] or \
+                [safe_doc_path(p, d.get(k)) for k in ("resume_path", "cover_path")]
             files = [f for f in files if f]
             if not files:
                 raise HTTPException(404, "Not generated yet")
@@ -569,16 +603,15 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
             with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
                 for f in files:
                     z.write(f, f.name)
-            name = files[0].name.rsplit("_Resume_", 1)[0] + "_" + Path(d["folder"]).parent.name.replace(" ", "_") + ".zip"
+            name = re.split(r"_(?:Resume|CoverLetter)_", files[0].name)[0] + "_" + Path(d["folder"]).parent.name.replace(" ", "_") + ".zip"
             return Response(buf.getvalue(), media_type="application/zip",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
         col = {"resume": "resume_path", "cover": "cover_path", "notes": "notes_path"}.get(kind)
-        if not col:
-            raise HTTPException(404, "unknown document")
-        f = safe_doc_path(p, d.get(col))
+        f = safe_doc_path(p, d.get(col) if col else kit_info(d["folder"]).get("files", {}).get(kind))
         if not f:
             raise HTTPException(404, "Not generated yet")
-        media = "text/markdown; charset=utf-8" if kind == "notes" else "application/pdf"
+        media = {".md": "text/markdown; charset=utf-8", ".pdf": "application/pdf", ".json": "application/json",
+                 ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[f.suffix]
         disp = "inline" if inline else "attachment"
         return FileResponse(f, media_type=media, headers={"Content-Disposition": f'{disp}; filename="{f.name}"'})
 
@@ -592,7 +625,92 @@ def create_app(settings: Settings, db: DB | None = None) -> FastAPI:
         if not data.startswith(b"%PDF"):
             raise HTTPException(400, "Please upload your resume as a PDF.")
         p.original_resume.write_bytes(data)
-        return RedirectResponse(f"/p/{pid}/profile#resume", 303)
+        try:  # offer anything new in it for the resumes built per job
+            connectors.remember(p, "resume", connectors.read_resume(data))
+        except connectors.ConnectorError:
+            return RedirectResponse(f"/p/{pid}/profile#resume", 303)
+        return RedirectResponse(f"/p/{pid}/connections?done=resume", 303)
+
+    # ------------------------------------------------------------------ connected accounts
+    def connections_page(request: Request, p: Profile, error: str | None = None, source: str | None = None,
+                         typed: str = "", status: int = 200, **ctx):
+        master = connectors.read_master(p)
+        saved = connectors.load(p)
+        contact = master.get("contact") or {}
+        gh = (saved.get("github") or {}).get("items", {}).get("contact", {})
+        guess = {"github": contact.get("github") or "",
+                 "portfolio": contact.get("portfolio") or gh.get("portfolio") or ""}
+        cards = []
+        for key, label in connectors.SOURCES.items():
+            c = saved.get(key)
+            if key == "resume" and not c:
+                continue
+            cards.append({"key": key, "label": label, "c": c, "typed": typed if key == source and typed else
+                          (c or {}).get("address") or guess.get(key, ""), "error": error if key == source else None,
+                          "rows": connectors.review(c["items"], master) if c else []})
+        return render(request, "connections.html", {"p": p, "cards": cards, "added": -1, "removed": -1, **ctx}, status)
+
+    @app.get("/p/{pid}/connections", response_class=HTMLResponse)
+    def connections(request: Request, pid: str, done: str = "", added: int = -1, removed: int = -1):
+        return connections_page(request, profile_for(request, pid), done=done, added=added, removed=removed)
+
+    def connector_turn(request: Request, p: Profile) -> None:
+        if not limiter.allow(f"connect:{p.id}", limit=20, window=3600) or \
+                not limiter.allow(f"connect-ip:{client_ip(request)}", limit=40, window=3600):
+            raise HTTPException(429, "Too many imports in the last hour. Try again later.")
+
+    @app.post("/p/{pid}/connections/apply")
+    def apply_connection(request: Request, pid: str, csrf: str = Form(None), source: str = Form(...),
+                         item: list[str] = Form([])):
+        check_post(request, csrf)
+        p = profile_for(request, pid)
+        c = connectors.load(p).get(source)
+        if source not in connectors.SOURCES or not c:
+            raise HTTPException(404, "not connected")
+        master = connectors.read_master(p)
+        n = connectors.apply_items(c["items"], set(item), master, source)
+        if n:
+            connectors.write_master(p, master)
+            rescore(p)
+        return RedirectResponse(f"/p/{pid}/connections?added={n}", 303)
+
+    @app.post("/p/{pid}/connections/disconnect")
+    def disconnect(request: Request, pid: str, csrf: str = Form(None), source: str = Form(...),
+                   remove: str = Form("")):
+        check_post(request, csrf)
+        p = profile_for(request, pid)
+        saved = connectors.load(p)
+        if source not in connectors.SOURCES or source not in saved:
+            raise HTTPException(404, "not connected")
+        n = 0
+        if remove:
+            master = connectors.read_master(p)
+            n = connectors.remove_source(master, source)
+            if n:
+                connectors.write_master(p, master)
+                rescore(p)
+        del saved[source]
+        connectors.save(p, saved)
+        return RedirectResponse(f"/p/{pid}/connections?removed={n}", 303)
+
+    @app.post("/p/{pid}/connections/{source}")
+    def connect(request: Request, pid: str, source: str, csrf: str = Form(None), address: str = Form("")):
+        check_post(request, csrf)
+        p = profile_for(request, pid)
+        fetch = {"github": connectors.fetch_github, "portfolio": connectors.fetch_portfolio}.get(source)
+        if not fetch:
+            raise HTTPException(404, "unknown account type")
+        connector_turn(request, p)
+        try:
+            found = fetch(address[:300], connector_http(settings))
+        except connectors.ConnectorError as e:
+            return connections_page(request, p, str(e), source, address[:300], 400)
+        connectors.remember(p, source, found)
+        return RedirectResponse(f"/p/{pid}/connections?done={source}#{source}", 303)
+
+    def rescore(p: Profile) -> None:
+        from ..pipeline import score_profile
+        score_profile(settings, db, load_profile(settings, p.id), force=True)
 
     @app.get("/p/{pid}/resume.pdf")
     def my_resume(request: Request, pid: str, inline: int = 0):

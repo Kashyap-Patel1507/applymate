@@ -60,6 +60,14 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def no_claude(monkeypatch):
+    """Tests never reach a real Claude account."""
+    monkeypatch.setenv("APPLYMATE_NO_CLAUDE_CODE", "1")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+
+
 @pytest.fixture
 def settings(home):
     from applymate.config import load_settings

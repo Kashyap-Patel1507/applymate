@@ -21,6 +21,8 @@ from .pipeline import run_fetch, select_boards
 
 log = get_logger("watch")
 _NOTIFY_LOCK = threading.Lock()
+PROVIDERS = {"workday": ("myworkdayjobs.com", "myworkdaysite.com"), "icims": ("icims.com",), "taleo": ("taleo.net",),
+             "oracle": ("oraclecloud.com",), "successfactors": ("successfactors.com", "successfactors.eu")}
 
 
 class AlreadyRunning(Exception):
@@ -72,7 +74,12 @@ def _loop(settings, db, http, source, stop) -> None:
         except Exception:                                # keep going; the next pass retries
             log.exception("scan failed: %s", source)
             click.echo(f"[{time.strftime('%H:%M:%S')}] {source}: scan failed (see logs), will retry")
-        stop.wait(max(60.0, interval_minutes(settings, source) * 60 - (time.monotonic() - started)))
+        wait = interval_minutes(settings, source) * 60 - (time.monotonic() - started)
+        pause = max((http.cooling(d) for d in PROVIDERS.get(source, ())), default=0.0) if http else 0.0
+        if pause:                                        # cut short: carry on as soon as the provider allows it
+            click.echo(f"[{time.strftime('%H:%M:%S')}] {source}: asked to slow down, continuing in {pause / 60:.0f} min")
+            wait = pause + 5
+        stop.wait(max(60.0, wait))
 
 
 def _link_loop(settings, db, http, stop) -> None:

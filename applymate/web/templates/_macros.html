@@ -21,18 +21,25 @@
 
 {% macro bar(pct, cls='') %}<svg class="bar {{ cls }}" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="6" rx="3"/><rect class="fill" width="{{ pct }}" height="6" rx="3"/></svg>{% endmacro %}
 
-{% macro doc_buttons(p, j, doc) %}
+{% macro doc_buttons(p, j, doc, kit=None) %}
 <div class="docbtns" data-job="{{ j.id }}" data-profile="{{ p.id }}">
   <button class="btn sm dark" data-generate>{{ 'Regenerate' if doc else 'Generate' }}</button>
   {% if doc %}
+  {% if kit and kit.files %}
+  {% for key, label in [('resume', 'Resume, 1 page'), ('resume2', 'Resume, 2 pages'), ('cover', 'Cover letter'), ('combined', 'All in one PDF')] if key in kit.files %}
+  <span class="dl"><a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/{{ key }}">{{ label }}</a>{% if key ~ '_docx' in kit.files %}<a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/{{ key }}_docx" aria-label="{{ label }} as a Word file">Word</a>{% endif %}</span>
+  {% endfor %}
+  <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/zip">Everything (.zip)</a>
+  {% else %}
   <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/resume">Resume PDF</a>
   <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/cover">Cover letter PDF</a>
-  <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/zip">Both (.zip)</a>
+  <a class="btn sm" href="/p/{{ p.id }}/doc/{{ j.id }}/zip">All files (.zip)</a>
+  {% endif %}
   <a class="btn sm ghost" href="/p/{{ p.id }}/job/{{ j.id }}#notes">Match notes</a>
   {% else %}
   <button class="btn sm" disabled title="Not generated yet">Resume PDF</button>
   <button class="btn sm" disabled title="Not generated yet">Cover letter PDF</button>
-  <button class="btn sm" disabled title="Not generated yet">Both (.zip)</button>
+  <button class="btn sm" disabled title="Not generated yet">All files (.zip)</button>
   <span class="muted sm">Not generated yet</span>
   {% endif %}
   <span class="genstatus" aria-live="polite"></span>
