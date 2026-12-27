@@ -34,7 +34,7 @@ from ..docs.kit import linkedin_link
 from ..logging_setup import get_logger
 from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_profile,
                         list_profiles, load_profile)
-from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, search
+from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, restamped, search
 from ..store import read_jd
 from .. import connectors, copilot
 from ..tracker import (STATUSES, TrackerError, applications_by_company, applied_count, closing_soon, list_by_status,
@@ -74,6 +74,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     env.filters["money"] = _money
     env.filters["fromjson"] = lambda s: json.loads(s) if isinstance(s, str) and s else (s or [])
     env.filters["posted"] = _posted
+    env.filters["posted_more"] = _posted_more
     env.filters["ago"] = _ago
     env.filters["day"] = _day
     env.globals["applied_count"] = lambda job_id: applied_count(db, job_id)
@@ -430,9 +431,9 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
 
     def _jobs_rows(p: Profile, q: dict, tab: str) -> tuple[list[dict], SearchParams]:
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
+        params.limit = NO_LIMIT                    # sorted and split into pages later; cutting here would hide new jobs
         if tab in ("all", "liked", "applied", "hidden"):   # every open posting, scored for this profile
             params.include_dropped = True
-            params.limit = NO_LIMIT
             rows = search(db, settings, p, params)
         elif tab == "flagged":
             rows = default_list(db, p, params, flagged=True)
@@ -919,7 +920,18 @@ def _nice(v) -> str:
 def _posted(j: dict) -> str:
     """'Posted 5 hours ago', or 'Found 3 days ago' when the employer gives no usable posting date."""
     known, when = posted_when(j)
-    return f"{'Reposted' if j.get('reposted') else 'Posted' if known else 'Found'} {_ago(when)}"
+    if not known:
+        return "Posting date unknown"
+    return f"{'Reposted' if j.get('reposted') and not restamped(j) else 'Posted'} {_ago(when)}"
+
+
+def _posted_more(j: dict) -> str:
+    """The second half of the date label."""
+    if restamped(j):
+        return f"reposted {_ago(j['posted_at'])}"
+    if j.get("reposted"):
+        return f"first seen {_day(j['first_seen'])}"
+    return "" if posted_when(j)[0] else f"found {_ago(j.get('first_seen'))}"
 
 
 def _day(d: str | None) -> str:
@@ -962,7 +974,7 @@ NO_LIMIT = 1_000_000        # the lists are paged, so every open job must be cou
 
 SORT_KEYS = {
     "score": lambda r: r.get("score") or 0,
-    "posted": lambda r: posted_when(r)[1],
+    "posted": lambda r: "{:d}{}".format(*posted_when(r)),        # undated jobs come last
     "deadline": lambda r: r.get("deadline") or "9999",
     "pay": lambda r: r.get("pay_max") or r.get("pay_min") or 0,
     "company": lambda r: (r.get("company") or "").lower(),

@@ -145,15 +145,25 @@ POSTED_KNOWN = "(j.posted_at IS NOT NULL AND j.posted_at <= date(substr(j.last_s
 # Reposted: the employer moved the posting date to after we first saw the job, or replaced the listing
 # with a new one. A new listing beside one that is still up is a second opening, not a repost.
 _NEXT_DAY = "date(substr(j.first_seen,1,10),'+1 day')"
-REPOSTED = (f"({POSTED_KNOWN} AND j.posted_at > {_NEXT_DAY} AND NOT ("
+# Restamped: the posting itself names an earlier date than the one the career site sends out.
+RESTAMPED = "(j.first_posted IS NOT NULL AND j.posted_at IS NOT NULL AND j.first_posted <= date(j.posted_at,'-2 days'))"
+REPOSTED = (f"({RESTAMPED} OR {POSTED_KNOWN} AND j.posted_at > {_NEXT_DAY} AND NOT ("
             "EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id=j.id AND s.is_employer_ats=1 AND s.active=1"
             f" AND s.first_seen >= {_NEXT_DAY}) AND "
             "EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id=j.id AND s.is_employer_ats=1 AND s.active=1"
             f" AND s.first_seen < {_NEXT_DAY})))")
 
 
+def restamped(j: dict) -> bool:
+    """Same rule as RESTAMPED, for a loaded row."""
+    a, b = j.get("first_posted"), j.get("posted_at")
+    return bool(a and b and a <= (date.fromisoformat(b[:10]) - timedelta(days=2)).isoformat())
+
+
 def posted_when(j: dict) -> tuple[bool, str]:
-    """(is it the real posting time?, ISO time or date); falls back to when the job was first seen."""
+    """(is it a real posting date?, ISO time or date); falls back to when the job was first seen."""
+    if restamped(j) or (j.get("first_posted") and not j.get("posted_at")):
+        return True, j["first_posted"]
     if j.get("posted_ts"):
         return True, j["posted_ts"]
     d, seen = j.get("posted_at"), (j.get("last_seen") or "")[:10]
@@ -197,10 +207,13 @@ def _sql_filter(p: SearchParams) -> tuple[str, list]:
     if p.posted_within_days:
         days = timedelta(days=p.posted_within_days)
         cut = (datetime.now(timezone.utc) - days).replace(microsecond=0).isoformat()
-        # exact time if known, else the posting date, else when ApplyMate first saw it
-        where.append(f"CASE WHEN j.posted_ts IS NOT NULL THEN j.posted_ts >= ?"
-                     f" WHEN {POSTED_KNOWN} THEN j.posted_at >= ? ELSE j.first_seen >= ? END")
-        args += [cut, (today() - days).isoformat(), cut]
+        day = (today() - days).isoformat()
+        # the original date, else the exact time, else the posting date; a job without any date is left out,
+        # because being new to ApplyMate doesn't make it a new posting
+        where.append(f"CASE WHEN {RESTAMPED} OR (j.posted_at IS NULL AND j.first_posted IS NOT NULL)"
+                     f" THEN j.first_posted >= ? WHEN j.posted_ts IS NOT NULL THEN j.posted_ts >= ?"
+                     f" WHEN {POSTED_KNOWN} THEN j.posted_at >= ? ELSE 0 END")
+        args += [day, cut, day]
     if p.deadline_before:
         where.append("(j.deadline IS NOT NULL AND j.deadline <= ?)")
         args.append(p.deadline_before)
@@ -247,7 +260,8 @@ def search(db: DB, settings, profile: Profile | None, params: SearchParams | Non
 
 
 def _neg_date(r: dict) -> str:
-    d = posted_when(r)[1][:10] or "0000-00-00"
+    known, when = posted_when(r)
+    d = when[:10] if known and when else "0000-00-00"
     return "".join(chr(255 - ord(c)) for c in d)
 
 

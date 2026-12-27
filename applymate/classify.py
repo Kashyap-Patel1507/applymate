@@ -10,7 +10,7 @@ from dataclasses import dataclass, field as dc_field
 from datetime import timedelta
 
 from .models import RawJob
-from .util import contains_phrase, html_to_markdown, norm, parse_date, parse_timestamp, today
+from .util import contains_phrase, html_to_markdown, norm, original_date, parse_date, parse_timestamp, today
 
 # ----------------------------------------------------------------------------- location
 PROVINCES = {
@@ -618,6 +618,7 @@ class Classified:
     description_md: str = ""
     posted_at: str | None = None
     posted_ts: str | None = None      # exact UTC time, when the source gives one
+    first_posted: str | None = None   # original date written in the posting itself
     deadline: str | None = None
 
 
@@ -677,6 +678,7 @@ def classify(raw: RawJob, fields: dict) -> Classified:
     if c.posted_at and c.posted_at > (today() + timedelta(days=1)).isoformat():
         c.posted_at = None                                 # a future date is not a posting date
     c.posted_ts = parse_timestamp(raw.posted_at)
+    c.first_posted = original_date(body, c.posted_at)
     c.deadline = parse_date(raw.deadline)
     if not c.deadline:
         m = re.search(r"(?:closing date|deadline|apply by|applications? (?:will be )?accepted until|posting (?:end|expiry) date)\s*:?\s*([A-Za-z]+\.? \d{1,2},? \d{4}|\d{4}-\d{2}-\d{2}|\d{1,2} [A-Za-z]+ \d{4})", body, re.I)

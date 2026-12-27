@@ -77,7 +77,7 @@ class TaleoAdapter(Adapter):
                 contest = r.get("contestNo") or r.get("jobId")
                 title = cols[0] if cols else ""
                 loc = cols[1] if len(cols) > 1 else ""
-                posted = cols[2] if len(cols) > 2 else None
+                posted = parse_date(cols[2]) if len(cols) > 2 else None    # some sites show other text here
                 jobs.append(RawJob(source=self.name, company=company["name"],
                              board_key=self.board_key(company, board), external_id=str(contest),
                              title=str(title).strip(),
@@ -89,11 +89,11 @@ class TaleoAdapter(Adapter):
             if not reqs or page * size >= total:
                 break
             page += 1
-        # Employers choose the columns. If any date is in the future, the third one isn't the posting date.
+        # Employers choose the columns. If any date is in the future, the third one is the closing date.
         limit = (today() + timedelta(days=1)).isoformat()
         if any((parse_date(j.posted_at) or "") > limit for j in jobs):
             for j in jobs:
-                j.posted_at = None
+                j.deadline, j.posted_at = j.posted_at, None
         yield from jobs
 
     def fetch_detail(self, ctx, job):
@@ -106,6 +106,9 @@ class TaleoAdapter(Adapter):
                                    {}, job.url, html, ext_id=job.external_id)
         if full and full.description_html:
             job.description_html = full.description_html
+        if full:
+            job.posted_at = job.posted_at or full.posted_at
+            job.deadline = job.deadline or full.deadline
         return job
 
     # ------------------------------------------------------------------ older sections

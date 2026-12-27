@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -20,7 +20,7 @@ from .matching import ProfileMatcher
 from .profiles import Profile, list_profiles
 from .store import (close_missing, company_key, have_detail, listing_sig, mark_skipped, read_jd, touch_source,
                     upsert_job, was_skipped)
-from .util import norm, now_iso
+from .util import norm, now_iso, today
 
 log = get_logger("pipeline")
 _COMPANIES_LOCK = threading.Lock()          # several sources may be fetched at once (watch.py)
@@ -134,6 +134,11 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
     verified_now: list[tuple[str, dict]] = []
     vocab_extra = [s for p in profiles for s in (p.data.get("skills") or [])]
 
+    day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    read_lately = {r["k"] for r in db.q(
+        "SELECT DISTINCT h.source||':'||h.company||':'||h.board AS k FROM health h JOIN runs r ON r.id=h.run_id"
+        " WHERE h.status='ok' AND r.dry_run=0 AND r.finished_at >= ?", (day_ago,))}
+
     def do_board(c: dict, b: dict) -> BoardStats:
         adapter = get_adapter(b["ats"])
         st = BoardStats(source=b["ats"], company=c["name"], board=adapter.board_id(b))
@@ -181,6 +186,10 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                 st.kept += 1
                 if dry_run:
                     continue
+                if not (cl.posted_at or cl.first_posted) and f"{st.source}:{st.company}:{st.board}" in read_lately \
+                        and not db.one("SELECT 1 FROM job_sources WHERE board_key=? AND external_id=?",
+                                       (raw.board_key, raw.external_id)):
+                    cl.posted_at = today().isoformat()   # undated, but not there when we read this site within a day
                 kws = extract_keywords(raw.title, cl.description_md, vocab_extra, fields)
                 job_id, status, _changes = upsert_job(db, raw, cl, settings.jd_dir, kws)
                 if status == "new":

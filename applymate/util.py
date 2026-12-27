@@ -222,3 +222,36 @@ def parse_date(value) -> str | None:
         except ValueError:
             return None
     return None
+
+
+_ORIGINAL = re.compile(
+    r"\b(?:date posted|posted date|posting date(?: range)?|post date|posting start date|posting period|open(?:ing)? date|"
+    r"posted on|posted from|posted(?=\W*:)|date de publication|"
+    r"date de début de (?:la publication|l['’]affichage)|date d['’]affichage|(?P<day_first>fecha de inicio de publicación))\b[\s:*_]{1,12}"
+    r"(\d{4}-\d\d-\d\d|\d{1,2}/\d{1,2}/(?:\d{4}|\d\d)\b|[A-Za-z]{3,9}\.? \d{1,2}(?:st|nd|rd|th)?,? \d{4}|"
+    r"\d{1,2}[ -][A-Za-z]{3,9}\.?,?[ -]\d{4})", re.I)
+
+
+def original_date(text: str, feed_date: str | None = None) -> str | None:
+    """The posting date written in the posting itself ("Posted Date: 2026-12-16"). Career sites often send
+    job boards a newer date for the same opening. 05/12/2026 can mean May 12 or 5 December: the reading
+    closest to the feed's date (and not after it) is used."""
+    m = _ORIGINAL.search(text or "")
+    if not m:
+        return None
+    limit = min(today().isoformat(), feed_date or "9999")
+    v, options = m.group(2), []
+    if "/" in v:
+        a, b, y = map(int, v.split("/"))
+        y += 2000 if y < 100 else 0
+        for month, dd in ((b, a),) if m.group("day_first") else ((a, b), (b, a)):
+            try:
+                options.append(date(y, month, dd).isoformat())
+            except ValueError:
+                pass
+    else:
+        v = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", v, flags=re.I)
+        options = [parse_date(v if v[:4].isdigit() else v.replace("-", " "))]
+    oldest = (today() - timedelta(days=3 * 365)).isoformat()
+    options = [o for o in options if o and oldest <= o <= limit]
+    return (max(options) if feed_date else options[0]) if options else None

@@ -374,3 +374,22 @@ def test_successfactors_falls_back_to_the_sitemap(settings):
                        "/sitemap.xml": "<urlset><url><loc>https://jobs.x.ca/job/Dorval-Welder/123/</loc></url><url><loc>https://jobs.x.ca/about/</loc></url></urlset>"})
     jobs = list(a.fetch(c, CO, {"ats": "successfactors", "host": "jobs.x.ca"}))
     assert [(j.external_id, j.needs_detail) for j in jobs] == [("123", True)]
+
+
+def test_dates_published_only_on_the_job_page(settings):
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+    from applymate.adapters.icims import placeholder_date
+    from applymate.models import RawJob
+    page = ('<script type="application/ld+json">{"@type":"JobPosting","title":"Nurse","datePosted":"2026-12-07",'
+            '"description":"<p>Care for patients at home.</p>"}</script>')
+    for name in ("taleo", "jobvite"):
+        raw = RawJob(source=name, company="A", board_key=f"{name}:a:b", external_id="1", title="Nurse", url="https://x/job",
+                     needs_detail=True)
+        assert get_adapter(name).fetch_detail(ctx(settings, {"x/job": page}), raw).posted_at == "2026-12-07"
+    data = {"requisitionList": [{"contestNo": "1", "column": ["Nurse", "Ontario", "Home Care"]}], "pagingData": {}}
+    c = SimpleNamespace(http=SimpleNamespace(post_json=lambda *a, **k: data))
+    assert next(iter(get_adapter("taleo").fetch(
+        c, CO, {"ats": "taleo", "host": "x.taleo.net", "section": "2", "portal": "1"}))).posted_at is None
+    assert placeholder_date((date.today() - timedelta(days=730)).isoformat())
+    assert not placeholder_date((date.today() - timedelta(days=20)).isoformat()) and not placeholder_date(None)

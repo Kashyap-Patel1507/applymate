@@ -41,6 +41,8 @@ class JobviteAdapter(Adapter):
             job.description_html = full.description_html
             job.locations = full.locations or job.locations
             job.country = full.country
+            job.posted_at = full.posted_at
+            job.deadline = full.deadline
         else:
             m = re.search(r'class="jv-job-detail-description"[^>]*>(.*?)</div>\s*<div class="jv-job-detail-', html, re.S)
             if m:

@@ -224,6 +224,9 @@ applymate serve          # http://127.0.0.1:8000
 * **Jobs**: filters, sortable columns, a flagged tab, and per job: Generate, Download Resume
   PDF, Download Cover Letter PDF, Download both (.zip), View match notes. Download buttons read
   "Not generated yet" until the files exist, and Generate shows a loading state.
+* **Posting dates**: the original date written in the posting is used when the career site sends out a newer one.
+  Jobs with no date say *Posting date unknown* and are left out of *Past 24 hours*, unless they appeared on a site
+  that was read less than a day earlier.
 * **Reposts**: a job is labelled *Reposted* when the employer moves its posting date, or replaces the
   listing, after ApplyMate first saw it; **Hide reposts** filters them out. Reposts from before
   the first fetch can't be known.

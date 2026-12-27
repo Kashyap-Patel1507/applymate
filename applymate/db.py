@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   keywords_json TEXT,
   posted_at TEXT,
   posted_ts TEXT,                -- exact UTC time, when the source gives one
+  first_posted TEXT,             -- original date written in the posting itself (feeds often restamp posted_at)
   deadline TEXT,
   pay_min REAL, pay_max REAL, pay_period TEXT, pay_text TEXT,
   apply_url TEXT,
@@ -195,12 +196,30 @@ class DB:
     def _open_schema(self) -> None:
         with self.connect() as c:
             c.executescript(SCHEMA)
-            if "posted_ts" not in {r[1] for r in c.execute("PRAGMA table_info(jobs)")}:   # older database
-                try:
-                    c.execute("ALTER TABLE jobs ADD COLUMN posted_ts TEXT")
+            for col in ("posted_ts", "first_posted"):
+                if col in {r[1] for r in c.execute("PRAGMA table_info(jobs)")}:
+                    continue
+                try:                                       # older database
+                    c.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
                 except sqlite3.OperationalError as e:      # another process added it first
                     if "duplicate column" not in str(e):
                         raise
+                    continue
+                if col == "first_posted":
+                    self._fill_first_posted(c)
+
+    @staticmethod
+    def _fill_first_posted(c) -> None:
+        from .util import original_date
+        found = []
+        for i, posted, path in c.execute("SELECT id, posted_at, jd_path FROM jobs WHERE jd_path IS NOT NULL").fetchall():
+            try:
+                text = Path(path).read_text(encoding="utf-8").split("\n---\n", 1)[-1]
+            except OSError:
+                continue
+            if day := original_date(text, posted):
+                found.append((day, i))
+        c.executemany("UPDATE jobs SET first_posted=? WHERE id=?", found)
 
     def connect(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)

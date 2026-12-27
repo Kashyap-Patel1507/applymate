@@ -312,7 +312,7 @@ def test_posted_age_24h_filter_and_applied_count(local, db, settings, fields):
     # future "posted" date: fall back to when it was found
     add("Future Analyst", posted_at=(now + timedelta(days=30)).date().isoformat(), first_seen=iso(days=10))
     page = c.get("/jobs").text
-    assert "Posted 5 hours ago" in page and "Found 1 week ago" in page
+    assert "Posted 5 hours ago" in page and "Posting date unknown · found 1 week ago" in page
     assert page.index("Fresh Analyst") < page.index("Stale Analyst") < page.index("Future Analyst")
     day = c.get("/jobs?posted_within_days=1").text
     assert "Fresh Analyst" in day and "Stale Analyst" not in day and "Future Analyst" not in day
@@ -332,6 +332,10 @@ def test_job_board_lists_every_open_job(local, db):
                          [(f"fp{i}", f"Bulk {i}", jid) for i in range(5100)])
         conn.execute("UPDATE jobs SET posted_at=NULL, first_seen='2999-01-01T00:00:00+00:00' WHERE title='Bulk 5099'")
     page = c.get("/jobs").text
+    with db.tx() as conn:
+        conn.execute("INSERT INTO profile_jobs (profile_id, job_id, score, kept, flagged, computed_at)"
+                     " SELECT 'jordan', id, 50, 1, 0, '2999-01-01' FROM jobs WHERE title LIKE 'Bulk %'")
+    assert "5101 jobs matched" in c.get("/p/jordan/jobs").text
     assert "5101 jobs" in page and "Bulk 5099" in page       # the last one added is listed first
 
 
@@ -367,3 +371,39 @@ def test_reposted_label_and_hide_filter(local, db, settings, fields):
         page = c.get(url).text
         assert "Second Opening" in page and "Plain New" in page
         assert "Moved Date" not in page and "Replaced Listing" not in page
+
+
+def test_original_date_in_the_posting_wins_over_a_restamped_feed(local, db, settings, fields):
+    from datetime import date, timedelta
+    c, _ = local
+    day = lambda n: (date.today() - timedelta(days=n)).isoformat()
+
+    def add(title, body, posted):
+        j, _ = job_row(db, settings, fields, title, "SQL\n\n" + body, company=title + " Co", posted_at=posted)
+        return j["id"]
+    add("Restamped Dev", f"**Posted Date:**\n\n{day(10)}", day(0))
+    add("Honest Dev", f"Posted Date: {day(0)}", day(0))
+    add("Undated Dev", "No date here", None)
+    page = c.get("/jobs").text
+    assert "Posted 1 week ago · reposted today" in page.replace("Today", "today") and "Posting date unknown · found" in page
+    for url in ("/jobs?posted_within_days=1", "/p/jordan/jobs?tab=all&posted_within_days=1"):
+        page = c.get(url).text
+        assert "Honest Dev" in page and "Restamped Dev" not in page and "Undated Dev" not in page
+    page = c.get("/jobs?hide_reposts=1").text
+    assert "Restamped Dev" not in page and "Undated Dev" in page
+
+
+def test_reading_the_original_date():
+    from applymate.util import original_date
+    assert original_date("**Posted Date:**\n\n2026-12-16", "2026-12-26") == "2026-12-16"
+    assert original_date("**Date Posted: **11/20/2026", "2026-11-30") == "2026-11-20"
+    assert original_date("posted on: 05/12/2026", "2026-12-06") == "2026-12-05"
+    assert original_date("Posted: December 7, 2026", "2026-12-07") == "2026-12-07"
+    assert original_date("**Posting Start Date:** 5/1/26") == "2026-05-01"
+    assert original_date("**Posting Period: **16-DEC-2026 to 08-Jan-2027", "2026-12-20") == "2026-12-16"
+    assert original_date("**Posted: **October 19th, 2026", "2026-10-27") == "2026-10-19"
+    assert original_date("will be posted from December 14, 2026 - January 3") == "2026-12-14"
+    assert original_date("Date de début de la publication: 2026-07-07") == "2026-07-07"
+    assert original_date("Fecha de inicio de publicación: 11/09/26") == "2026-09-11"
+    assert original_date("**Posting End Date** 2026-12-06") is None
+    assert original_date("Posted Date: 2027-05-01") is None and original_date("We posted 2026-12-01 results") is None

@@ -105,3 +105,12 @@ def test_descriptions_survive_moving_the_project_folder(tmp_path):
     shutil.move(old, new)
     d = DB(new / "a.db")
     assert read_jd(d.one("SELECT * FROM jobs")) == "the description"
+
+
+def test_older_database_gets_original_dates(settings, db, fields):
+    from applymate.db import DB
+    from test_matching import job_row
+    job_row(db, settings, fields, "Analyst", "Posted Date: 2026-12-01", posted_at="2026-12-20")
+    db.x("ALTER TABLE jobs DROP COLUMN first_posted")
+    db.close()
+    assert DB(settings.db_path).one("SELECT first_posted FROM jobs")["first_posted"] == "2026-12-01"

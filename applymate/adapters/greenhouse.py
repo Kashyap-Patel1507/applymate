@@ -36,7 +36,7 @@ class GreenhouseAdapter(Adapter):
             external_id=str(j["id"]), title=(j.get("title") or "").strip(),
             url=j.get("absolute_url") or "", locations=locs,
             description_html=html.unescape(j.get("content") or ""),
-            posted_at=j.get("first_published") or j.get("updated_at"),
+            posted_at=j.get("first_published"),
             updated_at=j.get("updated_at"), deadline=j.get("application_deadline"),
             employment_type=emp, req_id=j.get("requisition_id"),
             department=", ".join(d.get("name", "") for d in j.get("departments") or []) or None,

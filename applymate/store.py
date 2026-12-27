@@ -60,7 +60,8 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
         "term_length_months": c.term_lengths[0] if c.term_lengths else None,
         "term_lengths_json": json.dumps(c.term_lengths),
         "keywords_json": json.dumps([k.as_dict() for k in keywords]),
-        "posted_at": c.posted_at, "posted_ts": c.posted_ts, "deadline": c.deadline,
+        "posted_at": c.posted_at, "posted_ts": c.posted_ts, "first_posted": c.first_posted,
+        "deadline": c.deadline,
         "pay_min": pay.get("min"), "pay_max": pay.get("max"), "pay_period": pay.get("period"),
         "pay_text": pay.get("text"), "apply_url": raw.url, "source": raw.source,
         "board": raw.board_key, "req_id": raw.req_id,
@@ -111,6 +112,8 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
             if not raw.is_employer_ats:
                 # aggregator data never overwrites employer-sourced classification
                 row = {k: v for k, v in row.items() if k in ("apply_url", "source", "board")}
+            if row.get("posted_at", 1) is None:          # no date this time: keep the one we have
+                del row["posted_at"]
             prev = json.loads(existing["changes_json"] or "[]")
             sets = dict(row)
             sets["last_seen"] = now

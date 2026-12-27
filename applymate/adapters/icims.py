@@ -7,11 +7,21 @@ Detail: https://{host}/jobs/{id}/job?in_iframe=1  (schema.org JobPosting JSON-LD
 from __future__ import annotations
 
 import re
+from datetime import date
 
 from ..models import RawJob
 from .base import Adapter
+from ..util import parse_date, today
 from .html_jsonld import posting_from_jsonld
 from .jsonld import harvest_links
+
+
+def placeholder_date(value) -> bool:
+    """iCIMS fills in "two years before today" when the employer doesn't publish the posting date."""
+    d = parse_date(value)
+    if not d:
+        return False
+    return abs((today() - date.fromisoformat(d)).days - 730.5) <= 2
 
 
 class IcimsAdapter(Adapter):
@@ -45,5 +55,7 @@ class IcimsAdapter(Adapter):
                                    {}, job.url, html, ext_id=job.external_id)
         if full:
             full.board_key, full.url, full.needs_detail = job.board_key, job.url, False
+            if placeholder_date(full.posted_at):
+                full.posted_at = None
             return full
         return job
