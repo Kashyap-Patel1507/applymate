@@ -96,13 +96,14 @@ def select_boards(settings: Settings, companies: list[dict], company: str | None
 
 def oldest_first(db: DB, boards) -> list[tuple[dict, dict]]:
     """The boards read longest ago come first, so a scan cut short by a rate limit or a restart
-    carries on where the last one stopped instead of reading the same first boards again."""
+    carries on where the last one stopped. A board that was tried and refused goes to the back of
+    the line, so it can't hold up the others."""
     boards = list(boards)
     read = {r["board_key"]: r["t"] or "" for r in db.q(
         "SELECT board_key, MAX(last_seen) AS t FROM job_sources GROUP BY board_key")}
     done = {r["k"]: r["t"] or "" for r in db.q(
         "SELECT h.source||':'||h.company||':'||h.board AS k, MAX(r.finished_at) AS t FROM health h"
-        " JOIN runs r ON r.id=h.run_id WHERE h.status IN ('ok','empty') GROUP BY 1")}
+        " JOIN runs r ON r.id=h.run_id WHERE COALESCE(h.error_msg,'') NOT LIKE '%asked us to slow down%' GROUP BY 1")}   # those were never tried
 
     def last_read(cb) -> str:
         c, b = cb

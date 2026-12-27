@@ -53,8 +53,10 @@ def test_boards_read_longest_ago_come_first(settings, db):
     B = [({"name": n, "key": n.lower()}, {"ats": "lever", "token": n.lower()}) for n in ("Aa", "Bb", "Cc")]
     run = db.x("INSERT INTO runs (started_at, finished_at) VALUES ('2026-12-01','2026-12-02')").lastrowid
     db.x("INSERT INTO health (run_id, source, company, board, status) VALUES (?,?,?,?,?)", (run, "lever", "Aa", "aa", "ok"))
-    db.x("INSERT INTO health (run_id, source, company, board, status) VALUES (?,?,?,?,?)", (run, "lever", "Bb", "bb", "blocked"))
-    assert [c["name"] for c, _ in oldest_first(db, B)] == ["Bb", "Cc", "Aa"]
+    for name, why in (("Bb", "x asked us to slow down; trying again later"), ("Cc", "HTTP 429 with captcha")):
+        db.x("INSERT INTO health (run_id, source, company, board, status, error_msg) VALUES (?,?,?,?,?,?)",
+             (run, "lever", name, name.lower(), "blocked", why))
+    assert [c["name"] for c, _ in oldest_first(db, B)] == ["Bb", "Aa", "Cc"]        # Bb was never tried
 
 
 def test_closed_jobs_do_not_force_a_full_rescore(settings, db, fields, profile):
