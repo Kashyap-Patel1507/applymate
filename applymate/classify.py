@@ -232,26 +232,55 @@ BODY_TYPE = [
 ]
 
 
+SENIOR_TITLE = re.compile(r"\b(senior|sr|staff|principal|lead|manager|director|head of|vice president|vp|supervisor|intermediate|architect)\b", re.I)
+# "Data Analyst Student", "Summer 2027 Student - ...", "Stage en ..."; not "Student Life Coordinator"
+STUDENT_TITLE = re.compile(
+    r"\bstudents?\b(?!\s+(?:life|services?|success|affairs|accounts?|accountability|recruit\w*|experience|engagement|support|"
+    r"coordinator|advis\w+|housing|wellness|learning|records|loans?|transportation|programs?|awards?|centre|center)\b)"
+    r"|\bstage (?:en|d['’]|de|été|hiver|automne)|\bétudiante?s?\b", re.I)
+TERM_TITLE = re.compile(r"\b(summer|fall|winter|spring|été|hiver|automne)\s+20\d\d\b|\b20\d\d\b.{0,40}\bsummer\b", re.I)
+# co-op students the person would lead, or an internship they must already have finished
+NOT_THIS_JOB = re.compile(r"mentor|supervis|overs(?:ee|ight)|coordinat|manag|leadership|\blead\b|train(?:ing)?\b.{0,20}$|guid(?:e|ance)|"
+                          r"accredited|complet|graduate of|dietetic|\bprior\b|previous", re.I)
+
+
+def student_body(low: str) -> str | None:
+    """The body says that this job itself is a co-op or internship."""
+    for rx, label in BODY_TYPE[:2]:
+        for m in re.finditer(rx, low):
+            if not NOT_THIS_JOB.search(low[max(0, m.start() - 75):m.start()]):
+                return label
+    return None
+
+
 def classify_job_type(title: str, ats_hint: str | None, body: str) -> str:
     t = (title or "").lower()
     for rx, label in TITLE_TYPE[:6]:  # strong title signals first (co-op ... contract)
         if re.search(rx, t):
             return label
+    senior = bool(SENIOR_TITLE.search(t))
+    if not senior and (STUDENT_TITLE.search(t) or TERM_TITLE.search(t)) and not re.search(r"part", ats_hint or "", re.I):
+        return "internship"
+    if senior and re.search(r"co-?op|intern|work term", ats_hint or "", re.I):
+        ats_hint = None                            # no employer hires a senior or staff co-op
     if ats_hint:
         h = ats_hint.lower()
         for rx, label in ATS_TYPE_MAP:
             if re.search(rx, h):
                 if label in ("full-time", "part-time"):
                     # check body for stronger student signals
-                    for brx, blabel in BODY_TYPE[:2]:
-                        if re.search(brx, body[:4000].lower()):
-                            return blabel
+                    student = None if senior else student_body((body or "")[:4000].lower())
+                    if student:
+                        return student
                 return label
     for rx, label in TITLE_TYPE[6:]:
         if re.search(rx, t):
             return label
     low = (body or "")[:6000].lower()
-    for rx, label in BODY_TYPE:
+    student = None if senior else student_body(low)
+    if student:
+        return student
+    for rx, label in BODY_TYPE[2:]:
         if re.search(rx, low):
             return label
     return "full-time"
@@ -265,9 +294,17 @@ YOE_RX = re.compile(
     r"(?:years?|yrs?)(?:’|')?\s*(?:of\s+)?(?:[\w/&,-]+\s+){0,6}?(?:experience|exp\b)", re.I)
 
 
+_YEAR_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_YEAR_WORD_RX = re.compile(r"\b(" + "|".join(_YEAR_WORDS) + r")\b(?:\s*\(\d{1,2}\+?\))?(?=(?:\s+(?:or more|plus|to \w+))?\s+(?:years?|yrs?)\b)", re.I)
+YOE_FR_RX = re.compile(r"(\d{1,2})\s*\+?\s*(?:(?:-|–|à)\s*\d{1,2}\s*)?(?:ans|années)\s+(?:ou plus\s+)?(?:d['’]|de\s+)(?:[\w'’]+\s+){0,3}?expérience", re.I)
+
+
 def years_of_experience(body: str) -> float | None:
     vals = []
-    for m in YOE_RX.finditer(body or ""):
+    body = _YEAR_WORD_RX.sub(lambda m: str(_YEAR_WORDS[m.group(1).lower()]), (body or "").replace("*", ""))
+    body = re.sub(r"(\d)\s+(?:or more|plus)\s+(?=years?|yrs?)", r"\1+ ", body, flags=re.I)
+    vals += [int(m.group(1)) for m in YOE_FR_RX.finditer(body) if int(m.group(1)) <= 25]
+    for m in YOE_RX.finditer(body):
         v = int(m.group(1))
         if 0 <= v <= 25:
             vals.append(v)
@@ -289,7 +326,7 @@ def classify_seniority(title: str, job_type: str, yoe: float | None, ats_hint: s
         return "entry"
     if re.search(r" (junior|jr|associate|assistant|coordinator) ", t):
         base = "junior"
-    elif re.search(r" (intermediate|ii|level 2) ", t):
+    elif re.search(r" (intermediate|intmd|ii|level 2|architect) ", t):
         base = "intermediate"
     else:
         base = None

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf" content="{{ csrf }}">
 <title>{% block title %}ApplyMate{% endblock %}</title>
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href="/static/app.css?v={{ asset_v }}">
+<script src="/static/app.js?v={{ asset_v }}" defer></script>
 </head>
 {% set me = p if (p is defined and p) else (profiles[0] if (user and profiles) else None) %}
 <body class="{{ 'has-side' if me else 'has-top' }} {% block bodyclass %}{% endblock %}">
@@ -22,6 +22,8 @@
       <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span class="lbl">Tracker</span></a>
     <a href="/p/{{ me.id }}/profile" class="{{ 'on' if active == 'profile' }}" title="Profile">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="lbl">Profile &amp; resume</span></a>
+    <a href="/p/{{ me.id }}/answers" class="{{ 'on' if active == 'answers' }}" title="Application answers">
+      <svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10"/></svg><span class="lbl">Application answers</span></a>
     <a href="/p/{{ me.id }}/connections" class="{{ 'on' if active == 'connections' }}" title="Connected accounts">
       <svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg><span class="lbl">Connected accounts</span></a>
   </nav>

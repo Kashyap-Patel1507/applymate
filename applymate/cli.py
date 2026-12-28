@@ -439,8 +439,9 @@ def add_company(app: App, name, ats, token, tenant, wd, site, host, list_url, li
 @main.command()
 @pass_app
 def reindex(app: App) -> None:
-    """Re-extract keywords for stored jobs and rescore every profile (after rule changes)."""
-    from .pipeline import reindex_keywords, score_profile
+    """Relabel stored jobs, re-extract their keywords and rescore every profile (after rule changes)."""
+    from .pipeline import reindex_keywords, relabel, score_profile
+    click.echo(f"Relabelled {len(relabel(app.settings, app.db))} jobs.")
     n = reindex_keywords(app.settings, app.db)
     click.echo(f"Re-extracted keywords for {n} jobs.")
     for p in list_profiles(app.settings):

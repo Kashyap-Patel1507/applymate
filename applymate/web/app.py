@@ -11,6 +11,7 @@ Security model:
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import re
@@ -37,6 +38,10 @@ from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_pr
 from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, restamped, search
 from ..store import read_jd
 from .. import connectors, copilot
+from ..autoapply import answers as app_answers
+from ..autoapply.runner import OPEN_FORMS
+from ..autoapply.history import MONTHS, month as job_month, span as job_span
+from ..autoapply.service import BUSY, CantApply, Service, available
 from ..tracker import (STATUSES, TrackerError, applications_by_company, applied_count, closing_soon, list_by_status,
                        marks, record_submission, set_mark,
                        set_status, stats)
@@ -61,6 +66,8 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     allow_signup = (not secure) if _signup is None else bool(_signup)   # login servers: closed unless opened
     https_cookies = bool(settings.get("dashboard", "https_cookies", default=False))
     limiter = RateLimiter()
+    auto = Service(settings, db)
+    app.state.auto = auto
     app.add_middleware(SessionMiddleware, secret_key=auth.secret_key(settings),
                        session_cookie="applymate_session", same_site="strict", https_only=https_cookies,
                        max_age=14 * 24 * 3600)
@@ -79,6 +86,8 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     env.filters["day"] = _day
     env.globals["applied_count"] = lambda job_id: applied_count(db, job_id)
     env.filters["nice"] = _nice
+    # a new address after every change, so browsers never keep an old script with a new page
+    env.globals["asset_v"] = hashlib.sha1(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js"))).hexdigest()[:10]
 
     # ------------------------------------------------------------------ helpers
     def user_of(request: Request) -> str | None:
@@ -370,7 +379,10 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         return render(request, "_public_pane.html", public_job(job_id))
 
     def resume_settings(p: Profile) -> dict:
-        return {"linkedin": (connectors.read_master(p).get("contact") or {}).get("linkedin") or "",
+        dates = lambda d: f"{d[1]:02}/{d[0]}" if d else ""
+        jobs = [{**e, "from": dates(job_span(e)[0]), "to": dates(job_span(e)[1]), "now": job_span(e)[2]}
+                for e in p.master_resume().get("experience") or [] if isinstance(e, dict)]
+        return {"jobs_done": jobs, "linkedin": (connectors.read_master(p).get("contact") or {}).get("linkedin") or "",
                 "resume_prompt": p.resume_prompt()}
 
     @app.post("/p/{pid}/resume-settings")
@@ -390,16 +402,47 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         return RedirectResponse(f"/p/{pid}/profile?linkedin=ok#resume-settings", 303)
 
     @app.get("/p/{pid}/profile", response_class=HTMLResponse)
-    def edit_profile(request: Request, pid: str, created: int = 0, linkedin: str = ""):
+    def edit_profile(request: Request, pid: str, created: int = 0, linkedin: str = "", history: str = ""):
         p = profile_for(request, pid)
         return render(request, "profile_edit.html", {
             "p": p, "created": created, "settings_note": {"ok": "Saved.", "bad": LINKEDIN_HELP}.get(linkedin),
-            "settings_ok": linkedin == "ok",
+            "settings_ok": linkedin == "ok", "history_note": "Saved." if history == "ok" else history[:300], "history_ok": history == "ok",
             "profile_yaml": p.path("profile.yaml").read_text(encoding="utf-8"),
             "master_yaml": p.path("master_resume.yaml").read_text(encoding="utf-8")
             if p.path("master_resume.yaml").exists() else "",
             "cover_base": p.cover_letter_base(), "has_resume": p.original_resume.is_file(), **resume_settings(p),
             "apps": applications_by_company(db, p.id)})
+
+    @app.post("/p/{pid}/history")
+    async def save_history(request: Request, pid: str):
+        """Job titles, places and dates. Forms are checked against these."""
+        form = await request.form()
+        check_post(request, form.get("csrf"))
+        p = profile_for(request, pid)
+        master = connectors.read_master(p)
+        rows, err = [dict(e) for e in master.get("experience") or []], ""
+        for i in range(len(rows) + 1):
+            v = {k: " ".join(str(form.get(f"{k}{i}") or "").split())[:200] for k in ("title", "company", "city", "start", "end")}
+            if i == len(rows):
+                if not v["title"] and not v["company"]:
+                    break
+                rows.append({"bullets": []})
+            elif f"title{i}" not in form:
+                continue
+            start, end, now = job_month(v["start"]), job_month(v["end"]), form.get(f"now{i}") == "1"
+            if not v["title"] or not v["company"] or not start or not (end or now) or end and not now and end < start:
+                err = f"{v['company'] or v['title'] or 'The new job'}: fill in the title, company, start date and end date as MM/YYYY, with the end after the start."
+                break
+            text = lambda d: f"{MONTHS[d[1] - 1].capitalize()} {d[0]}"
+            e = rows[i]
+            for k in ("start", "end", "date"):
+                e.pop(k, None)
+            e.update(title=v["title"], company=v["company"], city=v["city"])
+            e.update({"date": text(start)} if not now and start == end else {"start": text(start), "end": "Present" if now else text(end)})
+        if not err:
+            master["experience"] = rows
+            connectors.write_master(p, master)
+        return RedirectResponse(f"/p/{pid}/profile?" + ("history=ok" if not err else urlencode({"history": err})) + "#history", 303)
 
     @app.post("/p/{pid}/profile")
     def save_profile(request: Request, pid: str, csrf: str = Form(None), profile_yaml: str = Form(...),
@@ -480,9 +523,11 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         sources = db.q("SELECT source, url, board_key, last_seen, active FROM job_sources WHERE job_id=?", (job_id,))
         events = db.q("SELECT status, at, note FROM application_events WHERE profile_id=? AND job_id=? ORDER BY at",
                       (p.id, job_id))
+        auto_row = auto.state(p.id, job_id)
         sub = db.one("SELECT mode, chosen_at FROM submissions WHERE profile_id=? AND job_id=?", (p.id, job_id))
         kit = kit_info(d["folder"]) if d and safe_doc_path(p, d.get("resume_path")) else {}
-        return {"j": j, "jd_html": md.render(body), "doc": d, "kit": kit, "notes_html": md.render(notes_md),
+        return {"auto": auto_row, "auto_open": j["source"] in OPEN_FORMS, "auto_busy": bool(auto_row and auto_row["state"] in BUSY),
+                "j": j, "jd_html": md.render(body), "doc": d, "kit": kit, "notes_html": md.render(notes_md),
                 "sub": sub, "has_resume": p.original_resume.is_file(),
                 "sources": sources, "events": events, "breakdown": _breakdown(j, settings)}
 
@@ -749,6 +794,87 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         else:
             return JSONResponse({"ok": False, "error": "unknown apply option"}, 400)
         return JSONResponse({"ok": True, "mode": mode, "apply_url": j["apply_url"], **files})
+
+    # ------------------------------------------------------------------ auto apply
+    def answers_page(request: Request, p: Profile, note: str = ""):
+        data = app_answers.load(p)
+        return render(request, "answers.html", {
+            "p": p, "groups": app_answers.GROUPS, "a": data["answers"], "guess": app_answers.suggestions(p.master_resume()),
+            "extra": data["extra"], "pending": data["pending"], "auto_submit": data["auto_submit"],
+            "left": app_answers.missing(data), "note": note, "off": available(settings)})
+
+    @app.get("/p/{pid}/answers", response_class=HTMLResponse)
+    def answers_form(request: Request, pid: str, saved: str = ""):
+        return answers_page(request, profile_for(request, pid), "Saved." if saved else "")
+
+    @app.post("/p/{pid}/answers")
+    async def save_answers(request: Request, pid: str):
+        form = await request.form()
+        check_post(request, form.get("csrf"))
+        p = profile_for(request, pid)
+        data = app_answers.load(p)
+        for key, q in app_answers.ALL.items():
+            v = str(form.get(key) or "").strip()[:300]
+            if v and q["options"] and v not in q["options"]:
+                continue
+            data["answers"][key] = v
+        rows = [{"q": str(q)[:600], "a": str(v).strip()[:3000]} for q, v in zip(form.getlist("xq"), form.getlist("xa"))]
+        done = [x for x in rows if x["q"] and x["a"]]
+        data["extra"] = done[:200]
+        data["pending"] = [x for x in data["pending"] if x["q"] not in {d["q"] for d in done}
+                           and x["q"] not in form.getlist("forget")]
+        data["auto_submit"] = form.get("auto_submit") == "1"
+        app_answers.save(p, data)
+        return RedirectResponse(f"/p/{pid}/answers?saved=1", 303)
+
+    @app.post("/p/{pid}/job/{job_id}/auto")
+    def auto_apply(request: Request, pid: str, job_id: int, csrf: str = Form(None), checked: str = Form("")):
+        check_post(request, csrf)
+        try:
+            auto.add(profile_for(request, pid), job_id, checked=checked == "1")
+            auto.base = str(request.base_url).rstrip("/")
+        except CantApply as e:
+            return JSONResponse({"ok": False, "error": str(e), "setup": e.setup}, 200)
+        return JSONResponse({"ok": True})
+
+    @app.get("/p/{pid}/job/{job_id}/auto")
+    def auto_state(request: Request, pid: str, job_id: int):
+        s = auto.state(profile_for(request, pid).id, job_id)
+        if not s:
+            return JSONResponse({"state": None})
+        out = {"state": s["state"], "note": s["note"], "busy": s["state"] in BUSY}
+        if s["state"] == "review":
+            out["answers"] = [{"q": x["q"], "a": ", ".join(x["a"])[:1500]} for x in auto.shown.get((pid, job_id), [])]
+        return JSONResponse(out)
+
+    # The chat window has no login of its own: its random address, known only to the window ApplyMate opens, is the key.
+    @app.get("/auto/{token}", response_class=HTMLResponse)
+    def auto_chat(request: Request, token: str):
+        s = auto.panel(token)
+        if not s:
+            raise HTTPException(404, "this application has ended")
+        return templates.TemplateResponse(request, "live.html", {"token": token, "title": s["title"]})
+
+    @app.get("/auto/{token}/state")
+    def auto_chat_state(token: str):
+        s = auto.panel(token)
+        return JSONResponse(s or {"error": "ended"}, 200 if s else 404)
+
+    @app.post("/auto/{token}/say")
+    def auto_chat_say(request: Request, token: str, text: str = Form("")):
+        origin = request.headers.get("origin")
+        if origin and urlparse(origin).netloc != request.url.netloc:
+            raise HTTPException(403, "cross-origin request refused")
+        ok = auto.hear(token, text)
+        return JSONResponse({"ok": ok}, 200 if ok else 404)
+
+    @app.post("/p/{pid}/job/{job_id}/auto/decide")
+    def auto_decide(request: Request, pid: str, job_id: int, csrf: str = Form(None), send: str = Form("")):
+        """The person looked at the finished application: send it, or not."""
+        check_post(request, csrf)
+        if not auto.decide(profile_for(request, pid).id, job_id, send == "1"):
+            return JSONResponse({"ok": False, "error": "This application isn't waiting for you any more."}, 200)
+        return JSONResponse({"ok": True})
 
     @app.post("/p/{pid}/job/{job_id}/status")
     def change_status(request: Request, pid: str, job_id: int, csrf: str = Form(None),

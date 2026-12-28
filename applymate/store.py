@@ -37,6 +37,8 @@ def fingerprint(company: str, title: str, city: str | None, req_id: str | None) 
     return sha1("|".join(parts))
 
 
+LISTING = ("company", "company_key", "title", "location_raw", "city", "province", "country", "locations_json",
+           "posted_at", "posted_ts", "deadline", "apply_url", "source", "board", "req_id")   # known without the description
 MEANINGFUL = ("deadline", "city", "province", "pay_min", "pay_max", "work_mode")
 
 
@@ -100,8 +102,11 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
         else:
             job_id = existing["id"]
             changes = []
+            if not c.description_md and existing["jd_path"]:
+                # the description didn't load this time: keep everything that was read from it before
+                row = {k: v for k, v in row.items() if k in LISTING and v is not None}
             for k in MEANINGFUL:
-                old, new = existing[k], row[k]
+                old, new = existing[k], row.get(k)
                 if new is not None and old != new and not (old is None and k in ("pay_min", "pay_max") and new is None):
                     changes.append({"field": k, "old": old, "new": new, "at": now})
             # employer ATS link wins over an aggregator link
@@ -120,6 +125,8 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
             if raw.is_employer_ats:                 # the employer's site is the only thing that (re)opens a job
                 sets["status"] = "open"
                 sets["closed_at"] = None
+            if any(k in row and row[k] != existing[k] for k in ("job_type", "seniority", "yoe_min", "field")):
+                sets["updated_at"] = now            # matches are worked out again
             if changes:
                 sets["updated_at"] = now
                 sets["changes_json"] = json.dumps((prev + changes)[-50:])

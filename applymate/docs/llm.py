@@ -79,21 +79,22 @@ def build_prompt(prompts_dir: Path, **kw) -> tuple[str, str]:
 
 
 def call_claude(system: str, user: str, model: str = "claude-opus-5-5", effort: str = "medium",
-                settings=None) -> dict:
+                settings=None, schema: dict | None = None) -> dict:
+    schema = schema or SCHEMA
     way = backend(settings)
     if way == "api":
-        return _call_api(system, user, model, effort)
+        return _call_api(system, user, model, effort, schema)
     if way == "claude-code":
-        return _call_claude_code(system, user, model, effort)
+        return _call_claude_code(system, user, model, effort, schema)
     raise LLMUnavailable("Claude is not set up")
 
 
-def _call_claude_code(system: str, user: str, model: str, effort: str, timeout: int = 300) -> dict:
+def _call_claude_code(system: str, user: str, model: str, effort: str, schema: dict, timeout: int = 300) -> dict:
     # variables of an enclosing Claude Code session must not leak into this one
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC"))}
     cmd = [shutil.which("claude") or "claude", "-p", "--output-format", "json", "--model", model, "--effort", effort,
            "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
-           "--system-prompt", system, "--json-schema", json.dumps(SCHEMA)]
+           "--system-prompt", system, "--json-schema", json.dumps(schema)]
     with tempfile.TemporaryDirectory(prefix="applymate-") as empty:
         try:
             r = subprocess.run(cmd, input=user, capture_output=True, text=True, timeout=timeout, cwd=empty, env=env)
@@ -123,7 +124,7 @@ def _parse(text: str) -> dict:
     return plan
 
 
-def _call_api(system: str, user: str, model: str, effort: str) -> dict:
+def _call_api(system: str, user: str, model: str, effort: str, schema: dict) -> dict:
     try:
         import anthropic
     except ImportError as e:  # pragma: no cover
@@ -139,7 +140,7 @@ def _call_api(system: str, user: str, model: str, effort: str) -> dict:
             system=system,
             messages=[{"role": "user", "content": user}],
             thinking={"type": "adaptive"},
-            output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
+            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
         ) as stream:

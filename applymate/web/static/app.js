@@ -184,6 +184,57 @@
     const ask = $('.applyask', ctx), sel = $('select[data-status]', ctx);
     if (ask && (!sel || ['new', 'saved'].includes(sel.value))) setTimeout(() => { ask.hidden = false; }, 1500);
   });
+  // ------------------------------------------------------------ auto apply
+  function showAuto(box, s) {
+    if (s.state === 'review' && box.dataset.autoState === 'review' && $('.ac-review', box)) return;   // keep it steady while they read
+    box.dataset.autoState = s.state || ''; box.dataset.busy = s.busy ? 1 : 0;
+    box.className = 'ac-auto sm ' + (s.busy ? 'working' : s.state === 'submitted' ? 'ok' : 'err');
+    box.textContent = (s.state === 'submitted' ? 'Applied. ' : '') + (s.note || '');
+    const ctx = ctxOf(box), b = $('[data-auto]', ctx), link = (t, h) => { const a = document.createElement('a'); a.href = h; a.textContent = ' ' + t; box.append(a); };
+    if (b) b.disabled = !!s.busy || s.state === 'submitted';
+    if (s.state === 'needs_answers' || s.state === 'asking' || s.setup) link('Answer now →', `/p/${ctx.dataset.profile}/answers#new`);
+    if (s.state === 'review') {
+      box.className = 'ac-auto sm';
+      const d = document.createElement('div'); d.className = 'ac-review';
+      const list = document.createElement('dl');
+      (s.answers || []).forEach(x => { const t = document.createElement('dt'), v = document.createElement('dd'); t.textContent = x.q; v.textContent = x.a; list.append(t, v); });
+      const yes = document.createElement('button'), no = document.createElement('button');
+      yes.className = 'btn primary'; yes.textContent = '✓ Submit'; no.className = 'btn ghost'; no.textContent = '✕ Cancel';
+      [[yes, '1'], [no, '0']].forEach(([el, send]) => el.addEventListener('click', async () => {
+        yes.disabled = no.disabled = true;
+        const res = await post(jobUrl(ctx, 'auto/decide'), { send });
+        d.remove(); box.dataset.autoState = 'sent';
+        box.textContent = res.ok ? (send === '1' ? 'Sending…' : 'Cancelling…') : res.error;
+      }));
+      d.append(list, yes, ' ', no); box.append(d);
+    }
+    if (s.state === 'submitted') { const sel = $('select[data-status]', ctx); if (sel) sel.value = 'applied'; }
+  }
+  const watching = new WeakSet();
+  async function watchAuto(box) {
+    if (watching.has(box)) return;
+    watching.add(box);
+    const ctx = ctxOf(box);
+    while (box.isConnected) {
+      const s = await fetch(jobUrl(ctx, 'auto')).then(r => r.json()).catch(() => null);
+      if (s) { showAuto(box, s); if (!s.busy) break; }
+      await new Promise(r => setTimeout(r, 2000));
+    }
+    watching.delete(box);
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-auto]');
+    if (!b) return;
+    const ctx = ctxOf(b), box = $('[data-auto-state]', ctx), again = box.dataset.autoState === 'unconfirmed';
+    if (again && !window.confirm('This may already have been sent. Did you check your email, and do you want to apply again?')) return;
+    b.disabled = true;
+    const res = await post(jobUrl(ctx, 'auto'), again ? { checked: '1' } : {});
+    if (res.ok) watchAuto(box); else { showAuto(box, { state: 'refused', note: res.error, setup: res.setup }); }
+  });
+  const findBusy = () => $$('[data-auto-state][data-busy="1"]').forEach(watchAuto);
+  findBusy();
+  new MutationObserver(findBusy).observe(document.body, { childList: true, subtree: true });
+
   if (location.hash === '#apply') showChooser(document);
 
   // ------------------------------------------------------------ "did you apply?" after Apply

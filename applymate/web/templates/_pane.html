@@ -23,7 +23,13 @@
   </div>
   <section class="applychoose" data-applychoose hidden>
     <div class="ac-head"><h3>How do you want to apply?</h3>
-      <span class="muted sm">We'll open {{ j.company }}'s own application page. You fill in and submit there.</span></div>
+      <span class="muted sm">We'll open {{ j.company }}'s own application page. Let ApplyMate do it, or fill it in yourself.</span></div>
+    <button class="ac-opt auto" data-auto {{ 'disabled' if auto_busy }}>
+      <span class="ac-ico" aria-hidden="true">⚡</span>
+      <b>Auto apply</b>
+      <span class="sm muted">Builds a resume for this job, fills in the form with your saved answers, then shows it to you. It's sent when you press Submit. {% if not auto_open %}{{ j.company }} needs an account: sign in yourself in the window that opens, and ApplyMate does the rest.{% endif %}</span>
+    </button>
+    <div class="ac-auto sm" data-auto-state="{{ auto.state if auto }}" data-busy="{{ 1 if auto_busy else 0 }}" aria-live="polite">{% if auto %}{{ auto.note }}{% endif %}</div>
     <div class="ac-opts">
       <button class="ac-opt {{ 'on' if sub and sub.mode == 'original' }}" data-apply-mode="original">
         <span class="ac-ico" aria-hidden="true">📄</span>

@@ -124,3 +124,24 @@ def test_skills_gate_lowers_title_only_matches(settings, db, fields, profile):
                        loc="Windsor, Ontario")
     m = ProfileMatcher(profile, settings)
     assert m.evaluate(good, md1).score - m.evaluate(bad, md2).score > 20
+
+
+def test_starter_profile_gets_no_senior_or_unrelated_jobs(settings, db, fields):
+    p = create_profile(settings, "Ari Ray", "ari", data={
+        "job_types": ["full-time", "co-op", "internship"], "seniority": ["student", "entry"], "fields": ["software"],
+        "target_titles": ["Software Intern"], "skills": ["Java", "Python"], "anywhere_in_canada": True})
+    m = ProfileMatcher(p, settings)
+    def got(title, body):
+        return m.evaluate(*job_row(db, settings, fields, title, body))
+    assert got("Senior Java Developer", "Java and Python.").drop_reason == "too senior (senior)"
+    assert "years of experience" in got("Java Developer", "Java. 3+ years of experience.").drop_reason
+    assert not got("Account Executive", "Sell software to clients. Python a plus.").kept
+    assert got("Java Developer", "Java. 1+ years of experience.").kept
+    assert got("Software Developer Intern", "Java. 3 years of experience in a program.").kept
+
+
+def test_failed_description_keeps_what_was_known(settings, db, fields):
+    j, _ = job_row(db, settings, fields, "Developer", "Java. 6-10 years of experience.")
+    assert j["yoe_min"] == 6
+    again, _ = job_row(db, settings, fields, "Developer", "")
+    assert again["id"] == j["id"] and again["yoe_min"] == 6 and again["seniority"] == j["seniority"]

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ApplyMate</title><link rel="stylesheet" href="/static/app.css?v={{ asset_v }}"><script src="/static/live.js?v={{ asset_v }}" defer></script></head>
+<body class="live" data-token="{{ token }}">
+<header><b>{{ title }}</b><span id="state" role="status">Starting</span></header>
+<main id="log" aria-live="polite"></main>
+<div id="now"></div>
+<div class="live-act"><button class="btn" id="pause" data-say="Pause">Pause</button><button class="btn primary" id="go" data-say="Continue">Continue</button><button class="btn ghost" id="end" data-say="End">End</button></div>
+<form id="chat"><input id="text" autocomplete="off" aria-label="Message" placeholder="Type an answer, or: stop, continue"><button class="btn primary">Send</button></form>
+</body></html>

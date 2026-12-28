@@ -148,7 +148,10 @@ class ProfileMatcher:
                     if re.search(rx, str(item), re.I):
                         self.elig_flags.update(ids)
         self.years = experience_years(profile.master_resume()) if profile else None
-        self.max_gap = float(self.data.get("max_years_gap", 3) or 3)
+        ranks = [SENIORITY_ORDER.index(s.lower()) for s in self.data.get("seniority") or [] if s.lower() in SENIORITY_ORDER]
+        self.top_rank = max(ranks) if ranks else None                     # the most senior level the person asked for
+        starter = self.top_rank is not None and self.top_rank <= SENIORITY_ORDER.index("entry")
+        self.max_gap = float(self.data.get("max_years_gap") or (2 if starter else 3))
         self.skills_norm = norm(" | ".join(self.skills))
         self.pay_floor = _pay_floor(self.data.get("min_pay"))
         self.prefs = [str(x) for x in self.data.get("preferred_locations") or []]
@@ -196,9 +199,9 @@ class ProfileMatcher:
             return 0.6
         if job.get("field") in fields:
             return 1.0
-        if set((job.get("field_scores") or {}).keys()) & set(fields):
-            return 0.6
-        return 0.0
+        scores = job.get("field_scores") or {}                # a close second field counts, a passing mention doesn't
+        near = max((scores.get(f) or 0 for f in fields), default=0)
+        return 0.6 if near >= 2.4 and near >= 0.7 * max(scores.values()) else 0.0
 
     def _location_score(self, job) -> tuple[float, str | None]:
         """Returns (score, drop_reason)."""
@@ -301,9 +304,13 @@ class ProfileMatcher:
                 if contains_phrase(text_low, kw):
                     drop = f"excluded keyword: {kw}"
                     break
-        yoe = job.get("yoe_min")
+        js = job.get("seniority") or "junior"
+        yoe = job.get("yoe_min") if js != "student" else None
         if not drop and yoe and self.years is not None and yoe - self.years >= self.max_gap:
             drop = f"needs {yoe:g}+ years of experience (you have ~{self.years:.1f})"
+        if not drop and self.top_rank is not None and js in SENIORITY_ORDER and \
+                SENIORITY_ORDER.index(js) - self.top_rank >= 2:
+            drop = f"too senior ({js})"
         if not drop and self.pay_floor and hi and hi < self.pay_floor:
             drop = "pay below minimum"
         if not drop and self.p is not None:

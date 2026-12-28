@@ -39,6 +39,7 @@ def test_job_type(title, hint, body, expected):
     ("Analyst", "full-time", 0, "entry"),
     ("New Grad Analyst", "new-grad", None, "entry"),
     ("Account Manager", "full-time", 2, "junior"),
+    ("DevOps Architect", "full-time", None, "intermediate"),
 ])
 def test_seniority(title, jt, yoe, expected):
     assert classify_seniority(title, jt, yoe, None) == expected
@@ -142,3 +143,27 @@ def test_parse_timestamp_only_exact_past_times():
     assert parse_timestamp(1764599400000) == "2025-12-01T14:30:00+00:00"
     for v in (None, "", "2026-12-01", "2026-12-01T00:00:00Z", "2026-12-01T10:30:00", "2999-01-01T10:30:00Z", "Posted Today"):
         assert parse_timestamp(v) is None
+
+
+@pytest.mark.parametrize("title,hint,body,expected", [
+    ("Staff AI Engineer", "Full time", "Mentor interns and co-op students through code reviews.", "full-time"),
+    ("Electrician", "Full time", "Coordinate activities of co-op students and apprentices.", "full-time"),
+    ("Registered Dietitian", "Full time", "Completion of an accredited dietetic internship program.", "full-time"),
+    ("Senior Mechanical Designer", "Co-op", "", "full-time"),
+    ("Data Analyst Student", "Full time", "", "internship"),
+    ("Summer 2027 Student - Data Analyst, Commercial Banking", "Full time", "", "internship"),
+    ("Data Science & AI - Quality (Winter 2027)", "Full time", "", "internship"),
+    ("Student Life Coordinator", "Full time", "", "full-time"),
+    ("Actuarial Analyst", "Full time", "As an actuarial co-op student, you will gain experience.", "co-op"),
+])
+def test_student_jobs_are_told_apart(title, hint, body, expected):
+    assert classify_job_type(title, hint, body) == expected
+
+
+@pytest.mark.parametrize("text,years", [
+    ("- **6-10 years** of professional experience", 6), ("Minimum of four years' experience in IT", 4),
+    ("Eight (8) years or more of responsible experience", 8), ("10 or more years of relevant engineering experience", 10),
+    ("3 à 5 années d’expérience en développement", 3), ("Founded ten years ago", None),
+])
+def test_years_wordings(text, years):
+    assert years_of_experience(text) == years

@@ -352,3 +352,19 @@ applymate mark 123 applied --note "via referral"
 * profile isolation, in the file system and through dashboard logins
 * PDF parse checks for every layout
 * notifications and the jobs-only sync bundle
+
+## Auto apply
+
+**Application answers** (in the menu) asks the questions employers ask, once. **Profile & resume → Your jobs** holds your job titles,
+places and dates; a form whose autofill disagrees with them is corrected. **Apply → Auto apply** on a job then builds
+the resume for that job, fills in the employer's form in a Chrome window, and stops on a preview. It is sent only when you press **Submit**, within 5 minutes.
+A chat opens beside the Chrome window: it says what is happening, asks what it doesn't know, and takes
+**stop**, **continue**, **submit** and **end**.
+
+* Install: `pip install -e '.[autoapply]'`. Needs Google Chrome. Runs only on your own computer, never with `require_login`.
+* Greenhouse, Ashby, Lever and Workable forms are filled in and sent completely. Sites that need an account (Workday,
+  SuccessFactors, ...) wait for you to sign in or create the account in the window, then ApplyMate fills in the form.
+  You stay signed in for the next job there. It never asks for or stores a password. You may have to finish some forms.
+* A required question your profile doesn't answer stops the application before it is sent and is added to your answers page.
+* Claude may answer unusual questions, only from your saved answers and resume. Diversity answers are never sent to it.
+* CAPTCHAs are never bypassed. A job is never sent twice, and there is a daily limit (`auto_apply` in `config.yaml`).

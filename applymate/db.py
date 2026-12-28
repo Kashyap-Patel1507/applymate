@@ -125,6 +125,11 @@ CREATE TABLE IF NOT EXISTS submissions (
   mode TEXT NOT NULL, resume_path TEXT, cover_path TEXT, chosen_at TEXT,
   PRIMARY KEY (profile_id, job_id)
 );
+CREATE TABLE IF NOT EXISTS auto_applications (
+  profile_id TEXT NOT NULL, job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  state TEXT NOT NULL, note TEXT, updated_at TEXT, sent_at TEXT,
+  PRIMARY KEY (profile_id, job_id)
+);
 CREATE TABLE IF NOT EXISTS job_marks (
   profile_id TEXT NOT NULL, job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   liked INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT,

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% set active = 'answers' %}
+{% block title %}Application answers · ApplyMate{% endblock %}
+{% block body %}
+<h1>Application answers</h1>
+<p class="muted">Answer these once. Auto apply uses them on every form, with the resume built for that job, and doesn't stop to ask you again.</p>
+{% if off %}<p class="err">{{ off }}</p>{% endif %}
+{% if note %}<p class="welcome">{{ note }}</p>{% endif %}
+{% if left %}<p class="flag">{{ left | length }} still needed before auto apply can run: {{ left[:6] | join(', ') }}{% if left | length > 6 %} and more{% endif %}.</p>
+{% else %}<p class="ok">Auto apply is ready.</p>{% endif %}
+
+<form method="post" action="/p/{{ p.id }}/answers" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if pending %}
+  <section class="card" id="new">
+    <h2>New questions from employers</h2>
+    <p class="muted sm">An application stopped on these. Answer them, save, then press Auto apply on that job again.</p>
+    <div class="qgrid one">
+    {% for x in pending %}
+      <label>{{ x.q }} <span class="muted sm">{{ x.company }}</span>
+        <input type="hidden" name="xq" value="{{ x.q }}">
+        {% if x.options %}<select name="xa"><option value="">Choose…</option>{% for o in x.options %}<option>{{ o }}</option>{% endfor %}</select>
+        {% else %}<textarea name="xa" rows="2" maxlength="3000"></textarea>{% endif %}
+      </label>
+      <label class="chk sm"><input type="checkbox" name="forget" value="{{ x.q }}"> Remove this question</label>
+    {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+  {% for title, help, qs in groups %}
+  <section class="card">
+    <h2>{{ title }}</h2>
+    {% if help %}<p class="muted sm">{{ help }}</p>{% endif %}
+    <div class="qgrid">
+    {% for q in qs %}
+      {% set v = a[q.key] if a.get(q.key) else (guess.get(q.key, '') if q.key not in a else '') %}
+      <label>{{ q.label }}{{ '*' if q.need }}
+        {% if q.options %}<select name="{{ q.key }}">{% if q.options[0] != 'Prefer not to say' %}<option value="">Choose…</option>{% endif %}{% for o in q.options %}<option {{ 'selected' if v == o }}>{{ o }}</option>{% endfor %}</select>
+        {% else %}<input name="{{ q.key }}" value="{{ v }}" type="{{ q.kind if q.kind in ('email', 'tel', 'date', 'number') else 'text' }}" maxlength="300">{% endif %}
+        {% if q.hint %}<span class="muted sm">{{ q.hint }}</span>{% endif %}
+      </label>
+    {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  {% if extra %}
+  <section class="card">
+    <h2>Answers to other questions</h2>
+    <p class="muted sm">Clear an answer to remove it.</p>
+    <div class="qgrid one">{% for x in extra %}<label>{{ x.q }}<input type="hidden" name="xq" value="{{ x.q }}"><textarea name="xa" rows="2" maxlength="3000">{{ x.a }}</textarea></label>{% endfor %}</div>
+  </section>
+  {% endif %}
+  <section class="card">
+    <h2>Your permission</h2>
+    <label class="chk"><input type="checkbox" name="auto_submit" value="1" {{ 'checked' if auto_submit }}>
+      Fill in applications in my name when I press Auto apply, and send each one after I press Submit on its preview. My answers above are true.</label>
+    <p class="muted sm">Some employers' sites don't allow automated applications and may ignore them or limit your account. ApplyMate never gets around a CAPTCHA: if one appears, you solve it in the window.</p>
+    <button class="btn primary">Save answers</button>
+  </section>
+</form>
+{% endblock %}

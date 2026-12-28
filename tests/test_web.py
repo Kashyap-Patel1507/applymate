@@ -407,3 +407,9 @@ def test_reading_the_original_date():
     assert original_date("Fecha de inicio de publicación: 11/09/26") == "2026-09-11"
     assert original_date("**Posting End Date** 2026-12-06") is None
     assert original_date("Posted Date: 2027-05-01") is None and original_date("We posted 2026-12-01 results") is None
+
+
+def test_browsers_get_the_newest_script(local):
+    c, _ = local
+    src = re.search(r'/static/app\.js\?v=[0-9a-f]{10}', c.get("/p/jordan/jobs").text).group(0)
+    assert "data-auto" in c.get(src).text

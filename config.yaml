@@ -109,6 +109,11 @@ dashboard:
   require_login: false      # must be true to bind to anything other than localhost
   snapshot_daily: true
 
+auto_apply:                 # only on this computer; never when require_login is on
+  enabled: true
+  show_browser: true        # needed to solve a CAPTCHA or finish a form yourself
+  daily_limit: 25           # applications in 24 hours, per person
+
 notifications:
   enabled: true
   default_channels: [email]   # per-profile override in profile.yaml

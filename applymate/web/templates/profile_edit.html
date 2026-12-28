@@ -15,6 +15,7 @@
     </form>
   </div>
   <p class="sm">Resumes built for a job can also use your GitHub and portfolio. <a href="/p/{{ p.id }}/connections">Connect accounts</a></p>
+  <p class="sm">Auto apply fills in forms with your saved answers. <a href="/p/{{ p.id }}/answers">Application answers</a></p>
 </section>
 
 <section class="card" id="resume-settings">
@@ -26,6 +27,26 @@
     <label>My instructions <span class="muted">(what to include, leave out or stress in every resume and cover letter)</span>
       <textarea name="resume_prompt" rows="10" maxlength="8000">{{ resume_prompt }}</textarea></label>
     <div><button class="btn primary">Save</button></div>
+  </form>
+</section>
+
+<section class="card" id="history">
+  <h2>Your jobs</h2>
+  <p class="muted sm">Auto apply checks every form against these. If a form's autofill gets a date, title or place wrong, it's corrected to match.</p>
+  {% if history_note %}<p class="{{ 'ok' if history_ok else 'err' }}">{{ history_note }}</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/history" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for e in jobs_done + [{}] %}{% set i = loop.index0 %}
+    <fieldset class="jobrow"><legend>{{ e.company or 'Add a job' }}</legend>
+      <label>Title <input name="title{{ i }}" value="{{ e.title or '' }}"></label>
+      <label>Company <input name="company{{ i }}" value="{{ e.company or '' }}"></label>
+      <label>Location <input name="city{{ i }}" value="{{ e.city or '' }}"></label>
+      <label>Start <input name="start{{ i }}" value="{{ e.from or '' }}" placeholder="MM/YYYY" inputmode="numeric"></label>
+      <label>End <input name="end{{ i }}" value="{{ e.to or '' }}" placeholder="MM/YYYY" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" name="now{{ i }}" value="1" {{ 'checked' if e.now }}> I work here now</label>
+    </fieldset>
+    {% endfor %}
+    <div><button class="btn primary">Save jobs</button></div>
   </form>
 </section>
 

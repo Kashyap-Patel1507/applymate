@@ -390,6 +390,53 @@ def recheck_locations(db, source: str | None = None, dry_run: bool = False) -> l
     return bad
 
 
+def relabel(settings, db, dry_run: bool = False) -> list[dict]:
+    """Work out job type, seniority and experience again for stored open jobs, from their saved descriptions.
+    Jobs whose details were lost when a description failed to load get everything back. Returns what changed."""
+    from .classify import classify, classify_seniority
+    from .config import load_fields
+    from .models import RawJob
+    from .store import read_jd
+    fields, out = load_fields(settings), []
+    for j in db.q("SELECT * FROM jobs WHERE status='open'"):
+        jd = read_jd(j)
+        if not jd:
+            continue
+        body = jd.split("\n---\n", 1)[-1]
+        # a stored student label may be the mistake, so it isn't used as a hint
+        hint = "full-time" if j["job_type"] in ("co-op", "internship") else j["job_type"]
+        c = classify(RawJob(source=j["source"], company=j["company"], board_key=j["board"] or "", external_id=str(j["id"]),
+                            title=j["title"], url=j["apply_url"] or "", locations=[], description_text=body,
+                            employment_type=hint), fields)
+        if j["job_type"] == "co-op" and c.job_type == "internship":
+            c.job_type = "co-op"
+        lost = j["yoe_min"] is None and c.yoe is not None and not j.get("education") and not j.get("flags")
+        new = {"job_type": c.job_type, "yoe_min": c.yoe}
+        # a level the employer gave (it differs from what the title and text say) is kept
+        given = j["seniority"] != "junior" and classify_seniority(j["title"], j["job_type"], j["yoe_min"], None) != j["seniority"]
+        if not given or "student" in (c.seniority, j["seniority"]):
+            new["seniority"] = c.seniority
+        if lost:
+            new |= {"field": c.field, "field_scores_json": json.dumps(c.field_scores),
+                    "credentials_json": json.dumps(c.credentials), "flags_json": json.dumps(c.flags),
+                    "grad_eligibility": c.grad, "languages_json": json.dumps(c.languages),
+                    "education_json": json.dumps(c.education)}
+        elif c.job_type != j["job_type"]:
+            new["grad_eligibility"] = c.grad
+        if c.job_type != j["job_type"]:
+            new |= {"term_start": c.term_start, "term_length_months": c.term_lengths[0] if c.term_lengths else None,
+                    "term_lengths_json": json.dumps(c.term_lengths)}
+        diff = {k: v for k, v in new.items() if v != j.get(k)}
+        if diff:
+            out.append({"id": j["id"], "company": j["company"], "title": j["title"], "new": diff,
+                        "old": {k: j.get(k) for k in diff}})
+    if not dry_run:
+        with db.tx() as conn:
+            for x in out:
+                conn.execute(f"UPDATE jobs SET {','.join(k + '=?' for k in x['new'])} WHERE id=?", [*x["new"].values(), x["id"]])
+    return out
+
+
 def reindex_keywords(settings, db, job_ids: list[int] | None = None) -> int:
     """Re-extract keywords for stored jobs from data/jd/<id>.md (after keyword-rule changes).
     Profiles' scores must be recomputed afterwards (score_profile(..., force=True))."""
