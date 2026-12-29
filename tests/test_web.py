@@ -299,7 +299,7 @@ def test_backup_packs_database_and_rotates(settings, db, tmp_path):
     assert len(list(dest.glob("applymate-*.tar.gz"))) == 2
 
 
-def test_posted_age_24h_filter_and_applied_count(local, db, settings, fields):
+def test_posted_age_24h_filter_and_trust_label(local, db, settings, fields):
     from datetime import datetime, timedelta, timezone
     c, jid = local
     now = datetime.now(timezone.utc)
@@ -316,11 +316,36 @@ def test_posted_age_24h_filter_and_applied_count(local, db, settings, fields):
     assert page.index("Fresh Analyst") < page.index("Stale Analyst") < page.index("Future Analyst")
     day = c.get("/jobs?posted_within_days=1").text
     assert "Fresh Analyst" in day and "Stale Analyst" not in day and "Future Analyst" not in day
-    assert "0 applied on ApplyMate" in c.get(f"/job/{jid}/pane").text
-    db.x("INSERT INTO applications (profile_id, job_id, status, updated_at) VALUES ('a',?,'applied',?),"
-         " ('b',?,'interview',?), ('c',?,'saved',?)", (jid, iso(), jid, iso(), jid, iso()))
-    assert "2 applied on ApplyMate" in c.get(f"/job/{jid}/pane").text
-    assert "2 applied on ApplyMate" in c.get("/jobs").text
+    assert "applied on ApplyMate" not in page                        # our own count says nothing about the posting
+    db.x("INSERT INTO job_sources (job_id, source, board_key, external_id, last_seen) VALUES (?,'lever','lever:acme','1',?)", (jid, iso()))
+    assert "✓ on the employer" in c.get(f"/job/{jid}/pane").text and "✓ On employer site" in c.get("/jobs").text
+    db.x("UPDATE job_sources SET last_seen=? WHERE job_id=?", (iso(days=20), jid))
+    assert "last confirmed" in c.get(f"/job/{jid}/pane").text
+
+
+def test_every_tab_lists_and_explains(local, db, settings, fields, profile):
+    from applymate.pipeline import score_profile
+    c, jid = local
+    job_row(db, settings, fields, "Senior Director, Sales", "Sales. 15 years of experience.", company="Far Co")
+    job_row(db, settings, fields, "Data Analyst", "SQL, Power BI. Must hold a security clearance.", company="Guard Co")
+    score_profile(settings, db, profile)
+    page = c.get("/p/jordan/jobs?tab=all").text
+    assert "Senior Director, Sales" in page and "Not in your matches" in page and "Every open job" in page
+    flagged = c.get("/p/jordan/jobs?tab=flagged").text
+    assert "Guard Co" in flagged and "security clearance" in flagged.lower() and "Check it before you apply" in flagged
+    find = c.get("/p/jordan/search?run=1&keywords=sales").text
+    assert "0 results" in find and "1 more match" in find
+    assert "Senior Director, Sales" in c.get("/p/jordan/search?run=1&keywords=sales&everything=1").text
+
+
+def test_education_is_saved(local):
+    c, _ = local
+    page = c.get("/p/jordan/profile").text
+    form = {"csrf": csrf_of(page), "school1": "Fanshawe College", "credential1": "Electrician apprenticeship", "start1": "09/2020", "end1": "01/2020"}
+    assert "with the end after the start" in c.post("/p/jordan/education", data=form).text
+    after = c.post("/p/jordan/education", data={**form, "end1": "04/2022"}).text
+    assert "Saved." in after and 'value="Fanshawe College"' in after and 'value="04/2022"' in after and 'value="University of Windsor"' in after
+    assert c.post("/p/jordan/education", data={**form, "csrf": "x"}).status_code == 403
 
 
 def test_job_board_lists_every_open_job(local, db):
@@ -413,3 +438,63 @@ def test_browsers_get_the_newest_script(local):
     c, _ = local
     src = re.search(r'/static/app\.js\?v=[0-9a-f]{10}', c.get("/p/jordan/jobs").text).group(0)
     assert "data-auto" in c.get(src).text
+
+
+def test_profile_forms_have_no_files_and_lose_nothing(local, settings):
+    import html
+    from applymate.connectors import read_master
+    from applymate.profiles import load_profile
+    c, _ = local
+    load = lambda: (load_profile(settings, "jordan").data, read_master(load_profile(settings, "jordan")))
+    data, master = load()
+
+    def form(page, action):
+        """What a browser would send if the person only pressed Save."""
+        body = re.search(rf'<form method="post" action="/p/jordan/{action}".*?</form>', page, re.S).group(0)
+        out = {}
+        for tag in re.findall(r"<input[^>]*>", body):
+            at = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+            if at.get("type") != "checkbox" or " checked" in tag:
+                out.setdefault(at["name"], []).append(html.unescape(at.get("value", "")))
+        for name, text in re.findall(r'<textarea name="(\w+)"[^>]*>(.*?)</textarea>', body, re.S):
+            out[name] = [html.unescape(text)]
+        for name, opts in re.findall(r'<select name="(\w+)">(.*?)</select>', body, re.S):
+            out[name] = re.findall(r'value="(\w+)" selected', opts) or re.findall(r'value="(\w+)"', opts)[:1]
+        return out
+    page = c.get("/p/jordan/profile").text
+    assert ".yaml" not in page and ".md" not in page and "yaml" not in c.get("/p/jordan/connections").text
+    look, det = form(page, "profile"), form(page, "details")
+    assert "Saved" in c.post("/p/jordan/profile", data=look).text and "Saved." in c.post("/p/jordan/details", data=det).text
+    after, m = load()
+    assert {k: v for k, v in after.items() if v} == {k: v for k, v in data.items() if v}                  # pressing Save changes nothing
+    assert {k: v for k, v in m.items() if v} == {k: ({**v, "portfolio": ""} if k == "contact" else v) for k, v in master.items() if v}
+    c.post("/p/jordan/profile", data={**look, "target_titles": "Electrician", "pay": "$32", "pay_period": "hour", "flags": ["french"]})
+    c.post("/p/jordan/details", data={**det, "projects_0_name": "", "projects_1_name": "Shed wiring", "projects_1_bullets": "- Wired it", "skills0": "SQL (Postgres, MySQL), R"})
+    after, m = load()
+    assert after["target_titles"] == ["Electrician"] and after["min_pay"] == {"amount": 32.0, "period": "hour"} and after["student_info"] == data["student_info"]
+    assert after["work_eligibility_flags"] == ["french"] and m["projects"] == [{"name": "Shed wiring", "bullets": ["Wired it"]}]
+    assert m["skills"]["Technical"] == ["SQL (Postgres, MySQL)", "R"] and m["experience"] == master["experience"]
+    assert "numbers only" in c.post("/p/jordan/profile", data={**look, "pay": "lots"}).text
+    assert c.post("/p/jordan/details", data={**det, "csrf": "x"}).status_code == 403
+
+
+def test_a_confirmed_skill_goes_to_the_job_it_was_used_in(local, settings):
+    from applymate.connectors import read_master
+    from applymate.profiles import load_profile
+    from applymate.config import load_fields
+    from applymate.db import DB
+    from test_matching import job_row
+    c, _ = local
+    jid = job_row(DB(settings.db_path), settings, load_fields(settings), "Data Analyst Co-op", "## Requirements\n- SQL, Kafka and Snowflake\n",
+                  loc="Windsor, ON", company="Acme Bank")[0]["id"]
+    page = c.get(f"/p/jordan/job/{jid}").text
+    lack = re.findall(r'name="have" value="([^"]+)"', page)
+    tok = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert lack
+    url = f"/p/jordan/job/{jid}/skills"
+    c.post(url, data={"csrf": tok, "have": [lack[0], "Invented"], "where_0": "e0"})
+    p = load_profile(settings, "jordan")
+    m = read_master(p)
+    assert lack[0] in m["experience"][0]["tech"] and m["skills"]["Additional skills"] == [lack[0]] and lack[0] in p.data["skills"]
+    assert f'value="{lack[0]}"' not in c.get(f"/p/jordan/job/{jid}").text and "Invented" not in str(m)
+    assert c.post(url, data={"csrf": "x"}).status_code == 403

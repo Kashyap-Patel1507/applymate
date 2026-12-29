@@ -36,3 +36,14 @@ def test_industry_filter_groups_detailed_fields():
     assert fields_for("software") == ["software"] and fields_for("") == []
     where, args = _sql_filter(SearchParams(field="healthcare"))
     assert "j.field IN (?,?)" in where and args[-2:] == ["healthcare-nursing", "allied-health-pharmacy"]
+
+
+def test_find_understands_words(settings, db, fields):
+    for t, d in [("Software Engineer", "Java"), ("Javascript Tutor", "teach javascript"), ("Marketing Intern", "social media"),
+                 ("Registered Nurse", "RN required"), ("Finance Co-op", "Excel")]:
+        job_row(db, settings, fields, t, d, loc="Toronto, ON", company=t + " Inc")
+    find = lambda k: {r["title"] for r in search(db, settings, None, SearchParams(keywords=k))}
+    assert find("software developer") == {"Software Engineer"} == find("software developer jobs in toronto")
+    assert find("software developer windsor") == set()
+    assert "Javascript Tutor" not in find("java") and find("rn") == {"Registered Nurse"} == find("nurses")
+    assert find("internship") == {"Marketing Intern", "Finance Co-op"}

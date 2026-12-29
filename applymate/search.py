@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import asdict, dataclass, field, fields as dc_fields
+import re
+from dataclasses import asdict, dataclass, field, fields as dc_fields, replace
 from datetime import date, datetime, timedelta, timezone
 
 from .db import DB
@@ -86,6 +87,53 @@ class SearchParams:
 
     def to_dict(self) -> dict:
         return {k: v for k, v in asdict(self).items() if v not in (None, "", [], False) or k == "grad_only"}
+
+
+# Words employers use for the same thing. Typing one finds the others too.
+SAME = [{"developer", "engineer", "programmer"}, {"analyst", "analytics", "analysis"}, {"nurse", "nursing", "rn", "rpn"},
+        {"intern", "internship", "coop", "student"}, {"cashier", "sales associate", "store associate"}, {"server", "waiter", "waitress"},
+        {"driver", "driving"}, {"accountant", "accounting"}, {"cook", "chef"}, {"teacher", "teaching", "educator"},
+        {"admin", "administrative", "administrator", "administration"}, {"cleaner", "janitor", "custodian", "housekeeping"},
+        {"js", "javascript"}, {"ml", "machine learning"}, {"ai", "artificial intelligence"}, {"qa", "quality assurance"},
+        {"bi", "business intelligence"}, {"hr", "human resources"}, {"ux", "user experience"}, {"psw", "personal support worker"}]
+SHORT = {"swe": "software engineer", "sde": "software engineer", "frontend": "front end", "backend": "back end", "fullstack": "full stack"}
+FILLER = {"job", "jobs", "role", "roles", "position", "positions", "work", "in", "at", "near", "for", "the", "a", "an", "and", "of", "or"}
+
+
+def _words(text: str) -> str:
+    """Normalised, with "co-op" as one word."""
+    return re.sub(r"\bco op(s?)\b", r"coop\1", norm(text))
+
+
+def keyword_groups(text: str) -> list[list[str]]:
+    """Each typed word with the words that mean the same. A job must have one from every group."""
+    t = _words(text)
+    for a, b in SHORT.items():
+        t = re.sub(rf"\b{a}\b", b, t)
+    one = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w       # "nurses" is "nurse"
+    return [sorted({w, one(w)}.union(*(s for s in SAME if w in s or one(w) in s))) for w in dict.fromkeys(t.split()) if w not in FILLER]
+
+
+def _whole(alts: list[str]) -> re.Pattern:
+    """Whole words only: "java" isn't "javascript" and "rn" isn't "intern"."""
+    return re.compile(r"(?<!\w)(" + "|".join(re.escape(a) for a in alts) + r")(s|es)?(?!\w)")
+
+
+def place_in(text: str) -> tuple[str, str]:
+    """("data analyst", "toronto") from "data analyst in toronto"; the place is "" when none is named."""
+    from .classify import PROV_LOOKUP
+    from .geo import coords
+    words = norm(text).split()
+    for n in (3, 2, 1):
+        if len(words) > n:
+            place = " ".join(words[-n:])
+            if place == "remote" or coords(place) or len(place) > 3 and place in PROV_LOOKUP:
+                rest = words[:-n]
+                while rest and rest[-1] in FILLER:
+                    rest.pop()
+                if rest:
+                    return " ".join(rest), place
+    return text, ""
 
 
 _COUNTRYWIDE = {"canada", "ca", "anywhere", "anywhere in canada", "all", "any", "everywhere"}
@@ -218,15 +266,55 @@ def _sql_filter(p: SearchParams) -> tuple[str, list]:
         where.append("(j.deadline IS NOT NULL AND j.deadline <= ?)")
         args.append(p.deadline_before)
     if p.keywords:
-        terms = [t for t in norm(p.keywords).split() if len(t) > 1]
-        for t in terms:
-            where.append("(lower(j.title) LIKE ? OR lower(j.keywords_json) LIKE ? OR lower(j.company) LIKE ?)")
-            args += [f"%{t}%"] * 3
+        for alts in keyword_groups(p.keywords):       # a rough cut; _has_words then checks whole words
+            likes = [f"%{x.replace(' ', '%')}%" for a in alts for x in ((a, "co%op") if a == "coop" else (a,))]
+            where.append("(" + " OR ".join(["lower(j.title) LIKE ? OR lower(j.keywords_json) LIKE ? OR lower(j.company) LIKE ?"] * len(likes)) + ")")
+            args += [x for like in likes for x in [like] * 3]
     return " AND ".join(where), args
 
 
+def _has_words(rows: list[dict], p: SearchParams) -> list[dict]:
+    tests = [_whole(alts) for alts in keyword_groups(p.keywords)] if p.keywords else []
+    if not tests:
+        return rows
+    out = []
+    for j in rows:
+        title = _words(j["title"])
+        text = " | ".join([title, _words(j["company"]), *(_words(k.get("term")) for k in j.get("keywords") or [] if isinstance(k, dict))])
+        if all(t.search(text) for t in tests):
+            j["in_title"] = all(t.search(title) for t in tests)
+            out.append(j)
+    return out
+
+
+def _with_place(p: SearchParams) -> SearchParams:
+    if p.keywords and not p.location:
+        words, place = place_in(p.keywords)
+        if place:
+            return replace(p, keywords=words, location=place)
+    return p
+
+
+def stored_list(db: DB, profile: Profile, p: SearchParams) -> list[dict]:
+    """Every open job with the score saved for this person. Reads no descriptions, so it is quick for the whole list."""
+    p = _with_place(p)
+    where, args = _sql_filter(p)
+    if p.min_score is not None:
+        where += " AND pj.score>=?"
+        args.append(p.min_score)
+    if p.status:
+        where += " AND COALESCE(a.status,'new')=?"
+        args.append(p.status)
+    rows = db.q(f"SELECT j.*, {REPOSTED} AS reposted, pj.score, pj.matched_json, pj.missing_json, COALESCE(pj.flagged,0) AS flagged,"
+                " pj.flag_reasons_json, pj.breakdown_json, pj.drop_reason, a.status AS app_status FROM jobs j"
+                " LEFT JOIN profile_jobs pj ON pj.job_id=j.id AND pj.profile_id=?"
+                f" LEFT JOIN applications a ON a.job_id=j.id AND a.profile_id=? WHERE {where}"
+                " ORDER BY COALESCE(pj.score,0) DESC", [profile.id, profile.id, *args])
+    return _has_words(rows, p)[: p.limit]
+
+
 def search(db: DB, settings, profile: Profile | None, params: SearchParams | None = None) -> list[dict]:
-    p = params or SearchParams()
+    p = _with_place(params or SearchParams())
     if profile is not None and p.is_blank() and not p.include_dropped:
         return default_list(db, profile, p)
     where, args = _sql_filter(p)
@@ -242,10 +330,12 @@ def search(db: DB, settings, profile: Profile | None, params: SearchParams | Non
         if p.location and _loc_kind(p.location)[0] == "city":
             matcher.prefs = [p.location]
     out = []
-    for j in rows:
+    for j in _has_words(rows, p):
         if p.status and (j.get("app_status") or "new") != p.status:
             continue
         res = matcher.evaluate(j, read_jd(j))
+        if profile is None and p.keywords and res.drop_reason == "no keyword match":     # it matched by a word that means the same
+            res.kept, res.drop_reason = True, None
         if not res.kept and not p.include_dropped:
             continue
         if res.flagged and not p.include_flagged:

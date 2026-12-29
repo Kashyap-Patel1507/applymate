@@ -84,7 +84,7 @@
   <div class="jc-main">
     <div class="jc-top">
       <span class="pill {{ 'repost' if j.reposted else 'time' }}">{{ j | posted }}{% if j | posted_more %} · {{ j | posted_more }}{% endif %}</span>
-      {% set na = applied_count(j.id) %}<span class="pill" title="People using this ApplyMate who applied. Employers don't publish their own totals.">{{ na }} applied on ApplyMate</span>
+      {% set ck = checked(j.id) %}{% if ck %}<span class="pill {{ 'seen' if ck.recent else 'dead' }}" title="{{ "ApplyMate found this job on the employer's own hiring site." if ck.recent else "The employer's site hasn't confirmed this job lately. Open it to check it's still there." }}">{{ '✓ On employer site ' ~ ck.day if ck.recent else 'Last confirmed ' ~ ck.day }}</span>{% endif %}
       {% if j.deadline %}<span class="pill dead">Closes {{ j.deadline }}</span>{% endif %}
       {% if j.flagged %}<span class="pill flagp">⚑ Flagged</span>{% endif %}
       {% if not public and (j.app_status or 'new') != 'new' %}<span class="pill stp">{{ j.app_status | nice }}</span>{% endif %}
@@ -105,6 +105,7 @@
       {% if j.term_start %}<span>{{ i_cal() }}{{ j.term_start }}{% if j.term_lengths %} · {{ j.term_lengths | join('/') }} mo{% endif %}</span>{% endif %}
     </div>
     {% if j.drop_reason %}<div class="whynot">Not in your matches: {{ j.drop_reason }}</div>{% endif %}
+    {% if j.flagged %}{% for f in (j.flag_reasons or j.flag_reasons_json | fromjson)[:2] %}<div class="whynot warn">⚑ {{ f.reason | flag }}. Check it before you apply.</div>{% endfor %}{% endif %}
     {% if m or miss %}<div class="kw">
       {% for k in m[:5] %}<span class="chip have">✓ {{ k }}</span>{% endfor %}
       {% for k in miss[:3] %}<span class="chip lack">✗ {{ k }}</span>{% endfor %}
@@ -141,7 +142,7 @@
   {% for j in rows %}
   {{ job_card(p, j) }}
   {% else %}
-  <div class="empty"><b>No openings match.</b><br>Try loosening filters, or run <code>applymate fetch</code>.</div>
+  <div class="empty"><b>No openings match.</b><br>Try fewer filters or other words.</div>
   {% endfor %}
 </div>
 {% endmacro %}

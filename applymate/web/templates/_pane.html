@@ -6,7 +6,7 @@
     <div class="ph-text">
       <h1>{{ j.title }}</h1>
       <p class="ph-sub"><a href="/p/{{ p.id }}/company/{{ j.company_key }}">{{ j.company }}</a> · {{ location(j) or 'Canada' }} · {{ j | money or 'Pay not listed' }}</p>
-      <p class="ph-sub muted">{{ j | posted }}{% if j | posted_more %} ({{ j | posted_more }}){% endif %} · {{ applied_count(j.id) }} applied on ApplyMate{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
+      <p class="ph-sub muted">{{ j | posted }}{% if j | posted_more %} ({{ j | posted_more }}){% endif %}{% set ck = checked(j.id) %}{% if ck %} · <span class="{{ 'ok' if ck.recent else 'soon' }}">{{ '✓ on the employer\'s site ' ~ ck.day if ck.recent else 'last confirmed ' ~ ck.day }}</span>{% endif %}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
       <p>{{ job_meta(j) }}</p>
     </div>
   </header>
@@ -59,7 +59,7 @@
     <div class="bars">
       {% for b in breakdown %}
       <div class="brow"><span class="bl">{{ b.label }}</span>{{ bar(b.pct, b.tier) }}<span class="bv">{{ b.pct }}%</span></div>
-      {% else %}<p class="muted sm">No score breakdown for this job yet. Run <code>applymate fetch</code> to rescore.</p>{% endfor %}
+      {% else %}<p class="muted sm">No score breakdown for this job yet. Saving your Profile scores it.</p>{% endfor %}
     </div>
   </section>
   <section class="fitgrid">
@@ -75,7 +75,7 @@
       {% set weak = breakdown | selectattr('tier', 'equalto', 'lo') | map(attribute='label') | list %}
       {% if weak %}<p class="sm">Weaker on {{ weak | join(', ') | lower }}.</p>{% endif %}
       <div class="kw">{% for k in miss %}<span class="chip lack">✗ {{ k }}</span>{% else %}<span class="muted sm">No missing keywords.</span>{% endfor %}</div>
-      {% for f in flags %}<p class="flag">⚑ {{ f.reason }}{% if f.sentence %}: “{{ f.sentence }}”{% endif %}</p>{% endfor %}
+      {% for f in flags %}<p class="flag">⚑ {{ f.reason | flag }}{% if f.sentence %}: “{{ f.sentence }}”{% endif %}</p>{% endfor %}
     </div>
   </section>
 
@@ -94,8 +94,18 @@
     </form>
   </section>
 
-  <section class="block">
+  <section class="block" id="resume">
     <h2>Resume &amp; cover letter</h2>
+    {% if lacking %}<details class="cpjob"><summary><b>{{ lacking | length }} keyword{{ 's' if lacking | length != 1 }} your profile doesn't show</b></summary>
+      <p class="muted sm">Tick only what you have really used, and say where. It goes into your profile, and resumes can then name it. Leave the rest: an interviewer may ask about anything on your resume.</p>
+      <form method="post" action="/p/{{ p.id }}/job/{{ j.id }}/skills" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        {% for k in lacking %}<div class="skillrow"><label class="chk"><input type="checkbox" name="have" value="{{ k }}"> {{ k }}</label>
+          <select name="where_{{ loop.index0 }}" aria-label="Where you used {{ k }}"><option value="">Skills list only</option>
+          {% for e in used_at.experience or [] %}<option value="e{{ loop.index0 }}">{{ e.title }}, {{ e.company }}</option>{% endfor %}
+          {% for e in used_at.projects or [] %}<option value="p{{ loop.index0 }}">Project: {{ e.name }}</option>{% endfor %}</select></div>{% endfor %}
+        <div><button class="btn sm" data-loading="Saving…">Add to my profile</button> <span class="muted sm">Then press {{ 'Regenerate' if doc else 'Generate' }}.</span></div>
+      </form></details>{% endif %}
     {% if doc %}
     <div class="metrics">
       <div class="metric"><b>{{ '%.0f' | format(doc.coverage or 0) }}%</b><span>ATS coverage</span></div>

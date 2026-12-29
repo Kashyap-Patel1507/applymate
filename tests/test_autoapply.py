@@ -236,6 +236,97 @@ def test_calendar_that_only_takes_clicks():
         b.close()
 
 
+DAYS = """<label for=t>Earliest start date*</label><input id=t required readonly onclick="draw()"><div id=cal></div><script>
+const N=['January','February','March','April','May','June','July','August','September','October','November','December']; let y=2026,m=10; const MENUS=__MENUS__;
+function draw(){ const first=new Date(y,m,1).getDay(), last=new Date(y,m+1,0).getDate(), before=new Date(y,m,0).getDate(); let c='';
+ for(let i=first;i>0;i--) c+=`<td class=other>${before-i+1}</td>`; for(let d=1;d<=last;d++) c+=`<td onclick="set(${d})">${d}</td>`; for(let d=1;d<8;d++) c+=`<td>${d}</td>`;
+ const head=MENUS?`<select onchange="m=+this.value;draw()">${N.map((n,i)=>`<option value=${i} ${i==m?'selected':''}>${n}</option>`).join('')}</select>
+  <select onchange="y=+this.value;draw()">${[2025,2026,2027,2028].map(v=>`<option ${v==y?'selected':''}>${v}</option>`).join('')}</select>`
+  :`<button type=button aria-label="Previous year" onclick="y--;draw()">«</button><button type=button aria-label="Previous month" onclick="m--;if(m<0){m=11;y--}draw()">‹</button><b><span>${N[m]}</span> <span>${y}</span></b>
+  <button type=button aria-label="Next year" onclick="y++;draw()">»</button><button type=button aria-label="Next month" onclick="m++;if(m>11){m=0;y++}draw()">›</button>`;
+ cal.innerHTML=`<div class=pop>${head}<table><tr>${c}</tr></table></div>` }
+function set(d){ t.value=`${String(m+1).padStart(2,'0')}/${String(d).padStart(2,'0')}/${y}`; cal.innerHTML='' }</script>"""
+
+
+@chrome
+def test_the_exact_day_is_picked_and_boxes_are_read_back(settings, profile, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    t = task(settings, profile)
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel="chrome")
+        page = b.new_page()
+        page.set_default_timeout(1500)
+
+        def put(html, value, **kw):
+            page.set_content(html)
+            runner.fill_again(page.main_frame, page.evaluate(runner.SCAN)[0], [value], **kw)
+            return page.input_value("#t")
+        for menus in ("false", "true"):
+            for day, want in (("2027-05-15", "05/15/2027"), ("2027-05-31", "05/31/2027"), ("2026-09-02", "09/02/2026")):
+                assert put(DAYS.replace("__MENUS__", menus), day) == want, (menus, day)
+        assert put(DAYS.replace("__MENUS__", "false").replace("Earliest start date", "End date"), "02/2024") == "02/29/2024"
+        assert put('<label for=t>Start date</label><input id=t placeholder="DD/MM/YYYY">', "2027-05-03") == "03/05/2027"
+        assert put('<label for=t>Start date</label><input id=t type=date>', "2027-05-03") == "2027-05-03"
+        with pytest.raises(ValueError, match="didn't keep it"):                      # cut off is not filled in
+            put('<label for=t>Company</label><input id=t oninput="this.value=this.value.slice(0,4)">', "Northwind")
+        # a control nothing else can work: Claude may press what is listed, and the box is read back
+        odd = """<form onsubmit="document.title='sent';return false"><label for=t>Start date</label><input id=t readonly placeholder="yyyy-mm-dd">
+          <button>Go</button><button type=submit>Submit</button><div class=picker><button type=button onclick="t.value='2027-05-04'">A</button>
+          <button type=button onclick="t.value='2027-05-03'">B</button></div></form>"""
+        seen = []
+
+        def claude(system, user, *a, **kw):
+            near = json.loads(user)["clickable"]
+            seen.append([x["says"] for x in near])
+            return {"action": "click", "target": next(x["n"] for x in near if x["says"] == ("A" if len(seen) == 1 else "B")), "text": ""}
+        monkeypatch.setattr(llm, "backend", lambda s: "api")
+        monkeypatch.setattr(llm, "call_claude", claude)
+        assert put(odd, "2027-05-03", task=t) == "2027-05-03" and len(seen) == 2
+        assert not {"Go", "Submit"} & set(seen[0]) and page.title() != "sent"
+        monkeypatch.setattr(llm, "backend", lambda s: None)                            # Enter in a box must not send the form
+        page.set_content("""<form onsubmit="document.title='sent';return false"><label for=t>Start date</label><input id=t oninput="this.value=''"><button>Go</button></form>""")
+        with pytest.raises(ValueError):
+            runner.fill_again(page.main_frame, page.evaluate(runner.SCAN)[0], ["2027-05-03"])
+        assert page.title() != "sent"
+        page.click("button")
+        assert page.title() == "sent"                                                  # and the person's own press still works
+        b.close()
+
+
+def test_a_month_ends_on_its_last_day():
+    from datetime import date
+    rows = [{"title": "Clerk", "company": "Gamma", "start": "Sep 2023", "end": "Feb 2024"}]
+
+    def ask(label, value="", **kw):
+        got = history.check(rows, [{**q(label, kind=kw.pop("kind", "text")), "value": value, "history": True, "context": "Company: Gamma", **kw}], A._plain)
+        return got[0].get("q0", ["kept"])[0]
+    assert ask("End date*", hint="MM/DD/YYYY") == "02/29/2024" and ask("Start date*", hint="MM/DD/YYYY") == "09/01/2023"
+    assert ask("To", hint="DD/MM/YYYY") == "29/02/2024" and ask("End date", kind="date") == "2024-02-29" and ask("To", hint="MM/YYYY") == "02/2024"
+    assert ask("End date", "2024-02-01", kind="date") == "2024-02-29" and ask("End date", "2024-02-29", kind="date") == "kept"
+    assert ask("Start date", "2023-09-01", kind="date") == "kept"
+    now = date.today()
+    assert history.day_for((now.year, now.month), "end date") == now.day               # not a day that hasn't come yet
+    assert history.day_for((2027, 4), "graduation date") == 30
+
+
+def test_what_counts_as_kept():
+    ok = lambda want, got, **kw: runner.kept({**q("x"), **kw}, want, got)
+    assert ok("519-555-0100", "+1 (519) 555-0100") and ok("N9A 1A1", "N9A1A1") and ok("28", "$28.00") and ok("https://linkedin.com/in/j", "linkedin.com/in/j")
+    assert ok("2027-05-03", "03/05/2027", hint="DD/MM/YYYY") and not ok("2027-05-03", "05/01/2027") and ok("09/2024", "Sep 2024")
+    assert not ok("Northwind", "Nort") and not ok("519-555-0100", "519-555-01") and not ok("28", "")
+
+
+def test_questions_fit_the_person():
+    nurse = data(status="Canadian citizen", enrolled="No", education_level="Bachelor's degree", term_lengths="", coop="", returning="")
+    assert A.missing(nurse) == [] and A.missing({**nurse, "answers": {**nurse["answers"], "enrolled": "Yes"}})
+    none = {**nurse, "answers": {**nurse["answers"], "education_level": A.NO_SCHOOL, "school": "", "degree": "", "graduation": ""}}
+    assert A.missing(none) == []
+    old = data(status="Canadian citizen", permit_expiry="2027-01-01", reference1="Sam, 519-555-0101")      # left from before
+    assert not {"permit_expiry", "reference1"} & set(A.for_claude(old))
+    assert A.direct(q("Highest level of education completed", ["Bachelor Degree", "Master Degree"]), nurse) == "Bachelor Degree"
+    assert A.direct(q("Middle name"), data(middle_name="Ray")) == "Ray" and A.direct(q("Address Line 2"), data(address2="Unit 4")) == "Unit 4"
+
+
 @chrome
 def test_a_slow_site_is_waited_for(settings, profile, site, tmp_path):
     H, got, url = site
@@ -311,7 +402,7 @@ def test_form_is_checked_against_the_persons_own_jobs():
         ask("a", "From*", "12/2024", beta), ask("b", "To*", "05/2025", beta), ask("c", "Location", "Windsor, Ontario", beta),
         ask("d", "End date", "2025-01-01", gamma, kind="date"), ask("e", "Job title*", "Intern", "Company: Beta Labs"),
         ask("f", "Company*", "Unknown Inc", "Job title: Cook"), ask("g", "To", "", "Company: Delta")], A._plain)
-    assert fix == {"b": ["03/2025"], "c": ["Pune, India"], "d": ["2024-09-01"]} and settled == {"a", "e"}
+    assert fix == {"b": ["03/2025"], "c": ["Pune, India"], "d": ["2024-09-30"]} and settled == {"a", "e"}
     assert any("was 05/2025, your profile says 03/2025" in n for n in notes) and any("Unknown Inc" in n for n in notes)
     assert history.month("September 2024") == history.month("2024-09") == (2024, 9) and history.month("13/2024") is None
 
@@ -362,8 +453,8 @@ def test_paused_keeps_what_the_person_changed(settings, profile, site, tmp_path,
     t.room = Room("Acme")
     A.save(profile, {**data(phone_type="Mobile"), "extra": [{"q": "Do you own a forklift?", "a": "No"}]})
 
-    def fill(fr, q, v):
-        real(fr, q, v)
+    def fill(fr, q, v, *task):
+        real(fr, q, v, *task)
         if q["label"].startswith("First Name"):
             t.room.order = "pause"
     monkeypatch.setattr(runner, "fill_again", fill)
@@ -397,10 +488,10 @@ def test_help_and_continue(settings, profile, site, tmp_path, monkeypatch):
                                                           {"company": "Eta", "start": "Feb 2023", "end": "Jul 2023"}]}
     monkeypatch.setattr(runner, "help_with", lambda *a, real=runner.help_with: real(*a[:6], True))
 
-    def fill(fr, q, v):
+    def fill(fr, q, v, *task):
         if q["label"] == "Badge*":
             raise ValueError("stuck")
-        real(fr, q, v)
+        real(fr, q, v, *task)
     monkeypatch.setattr(runner, "fill_again", fill)
     monkeypatch.setattr(runner, "by_claude", lambda _t, qs, _d: {q["id"]: ["Pune"] for q in qs})
 

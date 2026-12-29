@@ -9,7 +9,7 @@ Rules
 - Experience questions: count only what the resume shows. Pick the lower option when between two. Don't claim a skill that isn't there.
 - Statements such as "I have read and agree to the privacy policy" may be accepted only when the saved answer "privacy" is Yes.
 - Pay: use the saved hourly or yearly number that fits the job. Type "number" means digits only.
-- Dates: use the format the question shows, otherwise YYYY-MM-DD.
+- Dates: use the format the question shows, otherwise YYYY-MM-DD. When the resume gives only a month and the form wants a day, use the first day for a start date and the last day for an end or graduation date.
 - "section" is the heading a question sits under and "format" is how the site wants it typed, for example MM/YYYY.
 - "belongs_to" names the past job or school a question is about. Answer for that one: its own location and dates, never where the candidate lives now. If the resume doesn't say, return known=false.
 - Work history and education: copy titles, companies, schools, places and dates from the resume exactly. When the form repeats the same block, fill the blocks in the resume's order, one entry each. If there are more blocks than entries, return known=false for the extra ones.

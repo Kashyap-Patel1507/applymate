@@ -16,7 +16,7 @@ import re
 
 from ..keywords import has_term
 from ..util import norm
-from .honesty import Facts, _strings, numbers_in, unsupported
+from .honesty import IMPLIED, Facts, _strings, implied, numbers_in, unsupported
 from .resume_model import Bullet, Item, ResumeDoc, fmt_date
 from .resume_sections import skill_names
 
@@ -87,7 +87,8 @@ class Checker:
         if bad:
             return f"not in the record: {', '.join(bad)}"
         n, t = norm(own), norm(text)
-        elsewhere = [s for s in self.tools if has_term(t, s) and not has_term(n, s)]
+        n = norm("\n".join([own, *implied(n)]))
+        elsewhere = [s for s in dict.fromkeys([*self.tools, *(x for x, _ in IMPLIED)]) if has_term(t, s) and not has_term(n, s)]
         if elsewhere:
             return f"not part of this entry: {', '.join(elsewhere)}"
         if FORBIDDEN.search(text):
@@ -158,6 +159,33 @@ def check_plan(plan: dict, ck: Checker) -> tuple[dict, list[str]]:
             ok["skills"].append({"name": clean(g["group"]), "items": items})
     ok["gaps"] = [clean(g) for g in plan.get("gaps") or [] if clean(g)][:12]
     return ok, problems
+
+
+def is_short(ok: dict, master: dict) -> bool:
+    """Whether the checked lines are too few to use. One bad line that was left out is not worth a second round."""
+    words = sum(len(p.split()) for p in ok["cover_letter"])
+    return len(ok["cover_letter"]) != 4 or not WORDS[0] <= words <= WORDS[1] or \
+        any(len(ok["experience"].get(f"e{i}", [])) < 4 for i in range(len(master.get("experience") or [])))
+
+
+def merge(first: dict, fixes: dict) -> dict:
+    """The first draft with only the corrected parts replaced."""
+    out = dict(first)
+    for kind in ("experience", "projects"):
+        new = {str(r.get("id") or "").strip("[] "): r for r in fixes.get(kind) or [] if r.get("bullets")}
+        old = [str(r.get("id") or "").strip("[] ") for r in first.get(kind) or []]
+        out[kind] = [new.get(i, r) for i, r in zip(old, first.get(kind) or [])] + [r for i, r in new.items() if i not in old]
+    out["cover_letter"] = fixes.get("cover_letter") or first.get("cover_letter") or []
+    return out
+
+
+def add_proven(doc: ResumeDoc, keywords: list, facts: Facts) -> None:
+    """List every skill of the posting that the person has, in the posting's own spelling."""
+    listed = norm("\n".join(s for g in doc.skill_groups for s in [g["name"], *g["items"]]))
+    mine = norm("\n".join([*facts.terms, *facts.implied]))
+    more = [k.term for k in keywords if has_term(mine, k.term) and not has_term(listed, k.term)]
+    if more:
+        doc.skill_groups = [*doc.skill_groups, {"name": "Other knowledge", "items": list(dict.fromkeys(more))}]
 
 
 def _shingles(s: str, n: int = 9) -> list[str]:

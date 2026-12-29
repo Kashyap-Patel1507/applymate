@@ -322,3 +322,26 @@ def test_fitting_the_page_keeps_a_bullet_for_every_job(profile, settings, db, fi
     while doc.items["projects"] or doc.items["volunteer"]:
         assert all(it.bullets for it in doc.items["experience"])
         assert drop_lowest(doc)
+
+
+def test_keywords_are_real_skills_and_proven_ones_are_all_listed(settings, db, fields, profile):
+    from applymate.config import dump_yaml
+    m = profile.master_resume()
+    m["skills"] = {"Tools": ["GitHub", "SQL", "LangGraph"], "Data": ["Excel"], "Other": ["Python"]}
+    dump_yaml(m, profile.path("master_resume.yaml"))
+    jid = _job(db, settings, fields, title="Software Developer", body="## Requirements\n- Version control, SQL, LLM and Kafka\n- Work at our CENTRE, a centre for all, posting ET27\n")
+    terms = {k.term.lower() for k in load_target(settings, db, profile, jid).keywords}
+    assert {"version control", "llm", "kafka", "sql"} <= terms and not {"centre", "et27"} & terms
+    res = tailor_job(settings, db, profile, jid, use_llm=False)
+    text = " ".join(PdfReader(res["resume_path"]).pages[0].extract_text().split())
+    assert "Version control" in text and "LLM" in text and "Kafka" not in text
+    ck = kit.Checker(m, Facts(m), ["LLM", "Kafka"], "", [])
+    assert "LLM" in ck.bullet("Built an LLM report", ck.entry("e0"))              # known, but not from that job
+
+
+def test_only_the_wrong_part_is_written_again():
+    first = {"skills": [1], "experience": [{"id": "e0", "bullets": ["a"]}, {"id": "[e1]", "bullets": ["b"]}], "projects": [], "cover_letter": ["x"]}
+    out = kit.merge(first, {"experience": [{"id": "e1", "bullets": ["c"]}], "projects": [], "cover_letter": [], "skills": []})
+    assert [r["bullets"] for r in out["experience"]] == [["a"], ["c"]] and out["cover_letter"] == ["x"] and out["skills"] == [1]
+    good = {"experience": {"e0": list("abcd")}, "cover_letter": ["word " * 85] * 4}
+    assert not kit.is_short(good, {"experience": [{}]}) and kit.is_short(good, {"experience": [{}, {}]})

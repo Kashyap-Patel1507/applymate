@@ -11,12 +11,6 @@ class TrackerError(Exception):
     pass
 
 
-def applied_count(db: DB, job_id: int) -> int:
-    """How many people using this ApplyMate have applied. Employers don't publish their own totals."""
-    return db.one("SELECT COUNT(*) n FROM applications WHERE job_id=? AND status IN"
-                  " ('applied','assessment','interview','offer','rejected')", (job_id,))["n"]
-
-
 def get_status(db: DB, profile_id: str, job_id: int) -> str:
     r = db.one("SELECT status FROM applications WHERE profile_id=? AND job_id=?", (profile_id, job_id))
     return r["status"] if r else "new"

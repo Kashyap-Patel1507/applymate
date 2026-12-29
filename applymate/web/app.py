@@ -25,28 +25,29 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
                                RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from ..config import Settings, dump_yaml, load_fields, yaml_loads
+from ..config import Settings, dump_yaml, load_fields
 from ..db import DB
-from ..docs.builder import kit_info
+from ..docs.builder import kit_info, unproven
 from ..docs.kit import linkedin_link
 from ..logging_setup import get_logger
 from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_profile,
                         list_profiles, load_profile)
-from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, restamped, search
+from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, restamped, search, stored_list
 from ..store import read_jd
 from .. import connectors, copilot
 from ..autoapply import answers as app_answers
 from ..autoapply.runner import OPEN_FORMS
 from ..autoapply.history import MONTHS, month as job_month, span as job_span
 from ..autoapply.service import BUSY, CantApply, Service, available
-from ..tracker import (STATUSES, TrackerError, applications_by_company, applied_count, closing_soon, list_by_status,
+from ..tracker import (STATUSES, TrackerError, applications_by_company, closing_soon, list_by_status,
                        marks, record_submission, set_mark,
                        set_status, stats)
 from ..util import now_iso
-from . import auth, md
+from . import auth, md, profile_form
 from .ratelimit import RateLimiter
 
 log = get_logger("web")
@@ -84,7 +85,8 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     env.filters["posted_more"] = _posted_more
     env.filters["ago"] = _ago
     env.filters["day"] = _day
-    env.globals["applied_count"] = lambda job_id: applied_count(db, job_id)
+    env.globals["checked"] = lambda job_id: checked(db, job_id)
+    env.filters["flag"] = flag_text
     env.filters["nice"] = _nice
     # a new address after every change, so browsers never keep an old script with a new page
     env.globals["asset_v"] = hashlib.sha1(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js"))).hexdigest()[:10]
@@ -382,7 +384,10 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         dates = lambda d: f"{d[1]:02}/{d[0]}" if d else ""
         jobs = [{**e, "from": dates(job_span(e)[0]), "to": dates(job_span(e)[1]), "now": job_span(e)[2]}
                 for e in p.master_resume().get("experience") or [] if isinstance(e, dict)]
-        return {"jobs_done": jobs, "linkedin": (connectors.read_master(p).get("contact") or {}).get("linkedin") or "",
+        schools = [{**e, "school": e.get("school") or e.get("company"), "credential": e.get("credential") or e.get("title"),
+                    "from": dates(job_month(e.get("start"))), "to": dates(job_month(e.get("end") or e.get("date")))}
+                   for e in p.master_resume().get("education") or [] if isinstance(e, dict)]
+        return {"jobs_done": jobs, "schools": schools, "linkedin": (connectors.read_master(p).get("contact") or {}).get("linkedin") or "",
                 "resume_prompt": p.resume_prompt()}
 
     @app.post("/p/{pid}/resume-settings")
@@ -402,16 +407,56 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         return RedirectResponse(f"/p/{pid}/profile?linkedin=ok#resume-settings", 303)
 
     @app.get("/p/{pid}/profile", response_class=HTMLResponse)
-    def edit_profile(request: Request, pid: str, created: int = 0, linkedin: str = "", history: str = ""):
+    def edit_profile(request: Request, pid: str, linkedin: str = "", history: str = "",
+                     education: str = "", looking: str = "", details: str = ""):
         p = profile_for(request, pid)
         return render(request, "profile_edit.html", {
-            "p": p, "created": created, "settings_note": {"ok": "Saved.", "bad": LINKEDIN_HELP}.get(linkedin),
+            "p": p, "settings_note": {"ok": "Saved.", "bad": LINKEDIN_HELP}.get(linkedin),
             "settings_ok": linkedin == "ok", "history_note": "Saved." if history == "ok" else history[:300], "history_ok": history == "ok",
-            "profile_yaml": p.path("profile.yaml").read_text(encoding="utf-8"),
-            "master_yaml": p.path("master_resume.yaml").read_text(encoding="utf-8")
-            if p.path("master_resume.yaml").exists() else "",
-            "cover_base": p.cover_letter_base(), "has_resume": p.original_resume.is_file(), **resume_settings(p),
+            "school_note": "Saved." if education == "ok" else education[:300], "school_ok": education == "ok",
+            "look": profile_form.looking_for(p.data), "looking": looking[:300], "det": profile_form.details(connectors.read_master(p)),
+            "details": details[:300], "PF": profile_form,
+            "cover_base": "" if "master_resume.yaml" in p.cover_letter_base() else p.cover_letter_base(), "has_resume": p.original_resume.is_file(), **resume_settings(p),
             "apps": applications_by_company(db, p.id)})
+
+    lines = lambda t: [x for x in (re.sub(r"^\s*[•*-]\s*", "", y).strip()[:600] for y in str(t).splitlines()[:40]) if x]
+
+    @app.post("/p/{pid}/education")
+    async def save_education(request: Request, pid: str):
+        """Every school the person went to, as forms and resumes should show it."""
+        form = await request.form()
+        check_post(request, form.get("csrf"))
+        p = profile_for(request, pid)
+        master = connectors.read_master(p)
+        rows, err = [dict(e) for e in master.get("education") or []], ""
+        for i in range(len(rows) + 1):
+            v = {k: " ".join(str(form.get(f"{k}{i}") or "").split())[:200] for k in ("school", "credential", "program", "city", "gpa", "start", "end")}
+            if i == len(rows):
+                if not v["school"] and not v["credential"]:
+                    break
+                rows.append({})
+            elif f"school{i}" not in form:
+                continue
+            start, end = job_month(v["start"]), job_month(v["end"])
+            if not v["school"] or not v["credential"] or v["start"] and not start or v["end"] and not end or start and end and end < start:
+                err = f"{v['school'] or 'The new school'}: fill in the school and what you studied for, and write dates as MM/YYYY with the end after the start."
+                break
+            e = rows[i]
+            names = {"school": "company" if "company" in e and "school" not in e else "school", "credential": "title" if "title" in e and "credential" not in e else "credential"}
+            for k in ("school", "credential", "program", "city", "gpa"):
+                if v[k]:
+                    e[names.get(k, k)] = v[k]
+                else:
+                    e.pop(k, None)
+            if start or end:
+                e.pop("date", None)
+            for k, d in (("start", start), ("end", end)):
+                if d:
+                    e[k] = f"{MONTHS[d[1] - 1].capitalize()} {d[0]}"
+        if not err:
+            master["education"] = rows
+            connectors.write_master(p, master)
+        return RedirectResponse(f"/p/{pid}/profile?" + urlencode({"education": err or "ok"}) + "#education", 303)
 
     @app.post("/p/{pid}/history")
     async def save_history(request: Request, pid: str):
@@ -439,33 +484,38 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
                 e.pop(k, None)
             e.update(title=v["title"], company=v["company"], city=v["city"])
             e.update({"date": text(start)} if not now and start == end else {"start": text(start), "end": "Present" if now else text(end)})
+            if f"did{i}" in form:
+                e["bullets"] = lines(form[f"did{i}"])
         if not err:
             master["experience"] = rows
             connectors.write_master(p, master)
         return RedirectResponse(f"/p/{pid}/profile?" + ("history=ok" if not err else urlencode({"history": err})) + "#history", 303)
 
     @app.post("/p/{pid}/profile")
-    def save_profile(request: Request, pid: str, csrf: str = Form(None), profile_yaml: str = Form(...),
-                     master_yaml: str = Form(...), cover_base: str = Form("")):
-        check_post(request, csrf)
+    async def save_looking_for(request: Request, pid: str):
+        """What the person is looking for: it decides which jobs they see and in what order."""
+        form = await request.form()
+        check_post(request, form.get("csrf"))
         p = profile_for(request, pid)
-        try:
-            pdata = yaml_loads(profile_yaml)
-            mdata = yaml_loads(master_yaml)
-            if not isinstance(pdata, dict) or not isinstance(mdata, dict):
-                raise ValueError("both files must be YAML mappings")
-        except Exception as e:
-            return render(request, "profile_edit.html", {"p": p, "error": f"Not saved: {e}",
-                                                         "profile_yaml": profile_yaml, "master_yaml": master_yaml,
-                                                         "cover_base": cover_base, **resume_settings(p),
-                                                         "has_resume": p.original_resume.is_file(),
-                                                         "apps": applications_by_company(db, p.id)}, 400)
-        p.path("profile.yaml").write_text(profile_yaml, encoding="utf-8")
-        p.path("master_resume.yaml").write_text(master_yaml, encoding="utf-8")
-        p.path("cover_letter_base.md").write_text(cover_base, encoding="utf-8")
-        from ..pipeline import score_profile
-        score_profile(settings, db, load_profile(settings, pid), force=True)
-        return RedirectResponse(f"/p/{pid}/profile?created=0", 303)
+        err = profile_form.save_looking_for(p.data, form, fields)
+        if not err:
+            p.save()
+            await run_in_threadpool(rescore, p)
+        return RedirectResponse(f"/p/{pid}/profile?" + urlencode({"looking": err or "ok"}) + "#looking", 303)
+
+    @app.post("/p/{pid}/details")
+    async def save_details(request: Request, pid: str):
+        """Contact details, skills, projects, licences: the facts resumes are built from."""
+        form = await request.form()
+        check_post(request, form.get("csrf"))
+        p = profile_for(request, pid)
+        master = connectors.read_master(p)
+        err = profile_form.save_details(master, form)
+        if not err:
+            connectors.write_master(p, master)
+            p.path("cover_letter_base.md").write_text(str(form.get("cover_base") or "").replace("\r\n", "\n")[:8000], encoding="utf-8")
+            await run_in_threadpool(rescore, p)
+        return RedirectResponse(f"/p/{pid}/profile?" + urlencode({"details": err or "ok"}) + "#details", 303)
 
     # ------------------------------------------------------------------ jobs
     APPLIED = ("applied", "assessment", "interview", "offer")
@@ -476,8 +526,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
         params.limit = NO_LIMIT                    # sorted and split into pages later; cutting here would hide new jobs
         if tab in ("all", "liked", "applied", "hidden"):   # every open posting, scored for this profile
-            params.include_dropped = True
-            rows = search(db, settings, p, params)
+            rows = stored_list(db, p, params)
         elif tab == "flagged":
             rows = default_list(db, p, params, flagged=True)
         elif params.is_blank():
@@ -528,7 +577,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         kit = kit_info(d["folder"]) if d and safe_doc_path(p, d.get("resume_path")) else {}
         return {"auto": auto_row, "auto_open": j["source"] in OPEN_FORMS, "auto_busy": bool(auto_row and auto_row["state"] in BUSY),
                 "j": j, "jd_html": md.render(body), "doc": d, "kit": kit, "notes_html": md.render(notes_md),
-                "sub": sub, "has_resume": p.original_resume.is_file(),
+                "lacking": unproven(settings, db, p, job_id), "used_at": connectors.read_master(p), "sub": sub, "has_resume": p.original_resume.is_file(),
                 "sources": sources, "events": events, "breakdown": _breakdown(j, settings)}
 
     @app.get("/p/{pid}/jobs", response_class=HTMLResponse)
@@ -538,6 +587,8 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         tab = q.get("tab") if q.get("tab") in TABS else "matches"
         rows, params = _jobs_rows(p, q, tab)
         rows = _sort(rows, q.get("sort", "score"), q.get("dir", "desc"))
+        if params.keywords and q.get("sort", "score") == "score":      # a job named what was typed comes before one that mentions it
+            rows.sort(key=lambda r: not r.get("in_title"))
         total = len(rows)
         per_page = 20
         pages = max(1, -(-total // per_page))
@@ -593,6 +644,29 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         except TrackerError as e:
             return JSONResponse({"ok": False, "error": str(e)}, 400)
         return JSONResponse({"ok": True, **m})
+
+    @app.post("/p/{pid}/job/{job_id}/skills")
+    async def confirm_skills(request: Request, pid: str, job_id: int):
+        """Skills the posting asks for that the person says they have, and where they used each one."""
+        form = await request.form()
+        check_post(request, form.get("csrf"))
+        p = profile_for(request, pid)
+        master, had = connectors.read_master(p), await run_in_threadpool(unproven, settings, db, p, job_id)
+        picked = [k for k in had if k in form.getlist("have")]
+        for k in picked:
+            m = re.fullmatch(r"([ep])(\d{1,3})", str(form.get(f"where_{had.index(k)}") or ""))
+            rows = master.get({"e": "experience", "p": "projects"}[m.group(1)]) or [] if m else []
+            if m and int(m.group(2)) < len(rows):
+                e = rows[int(m.group(2))]
+                e["tech"] = [*(e.get("tech") or []), k]
+        if picked:
+            sk = master.get("skills") or {}
+            master["skills"] = {**sk, "Additional skills": [*(sk.get("Additional skills") or []), *picked]} if isinstance(sk, dict) else [*sk, *picked]
+            p.data["skills"] = [*(p.data.get("skills") or []), *picked]
+            connectors.write_master(p, master)
+            p.save()
+            await run_in_threadpool(rescore, p)
+        return RedirectResponse(f"/p/{pid}/job/{job_id}#resume", 303)
 
     @app.post("/p/{pid}/job/{job_id}/ask")
     def ask_copilot(request: Request, pid: str, job_id: int, csrf: str = Form(None),
@@ -897,7 +971,9 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         no_profile = q.pop("no_profile", "") in ("1", "on", "true")
         live = q.pop("live", "") in ("1", "on", "true")
         params = SearchParams.from_dict(q)
-        rows, ran, live_note = [], bool(q.get("run")), ""
+        params.limit, params.include_dropped = NO_LIMIT, True
+        rows, ran, live_note, ruled_out = [], bool(q.get("run")), "", 0
+        everything = q.pop("everything", "") == "1"
         if ran:
             if live and not params.keywords and not params.company:
                 live_note = "Live search needs a keyword or company (so it doesn't fetch every board)."
@@ -908,10 +984,22 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
                                profile_ids=[p.id], max_jobs=400)
                 live_note = f"Live fetch finished: {rr.totals().get('new', 0)} new job(s)."
             rows = search(db, settings, None if no_profile else p, params)
+            if params.keywords:                                     # a job named what was typed comes before one that mentions it
+                rows.sort(key=lambda r: not r.get("in_title"))
+            fits = [r for r in rows if not r.get("drop_reason")]
+            ruled_out = len(rows) - len(fits)
+            rows = fits + [r for r in rows if r.get("drop_reason")] if everything else fits
+        total, per_page = len(rows), 20
+        pages = max(1, -(-total // per_page))
+        page = min(max(1, int(q["page"])), pages) if str(q.get("page", "")).isdigit() else 1
+        rows = rows[(page - 1) * per_page: page * per_page]
+        keep = {**{k: v for k, v in q.items() if k != "page"}, "no_profile": "1" if no_profile else "", "everything": "1" if everything else ""}
         saved = db.q("SELECT * FROM saved_searches WHERE profile_id=? ORDER BY created_at DESC", (p.id,))
         return render(request, "search.html", {"p": p, "rows": rows, "params": params, "ran": ran,
                                                "no_profile": no_profile, "live": live, "live_note": live_note,
-                                               "saved": saved, "qs": urlencode(q)})
+                                               "saved": saved, "qs": urlencode(q), "total": total, "page": page, "pages": pages,
+                                               "ruled_out": ruled_out, "everything": everything,
+                                               "link": lambda **kw: urlencode({k: v for k, v in {**keep, **kw}.items() if v not in (None, "")})})
 
     @app.post("/p/{pid}/search/save")
     def save_search(request: Request, pid: str, csrf: str = Form(None), name: str = Form(...),
@@ -999,6 +1087,25 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
 
 
 # ---------------------------------------------------------------------- helpers
+FLAGS = {"citizenship_required": "Asks for Canadian citizenship", "pr_required": "Asks for permanent residence or citizenship",
+         "security_clearance": "Asks for a security clearance", "french_required": "Asks for French", "own_vehicle": "Asks for your own vehicle",
+         "shift_night": "Has night, evening or rotating shifts", "no_sponsorship": "The employer won't sponsor a work permit",
+         "union": "Is a unionized job", "return_to_school": "Is only for students going back to school",
+         "bachelors_only": "Is only for bachelor's students", "graduating_by": "Has a graduation date rule", "physical_demands": "Has heavy lifting"}
+
+
+def flag_text(reason: str) -> str:
+    return FLAGS.get(reason) or re.sub(r"^requires licence/certification you don't list: ", "Asks for something not on your profile: ", str(reason))
+
+
+def checked(db: DB, job_id: int) -> dict | None:
+    """When this job was last seen on the employer's own hiring site, and whether that is recent."""
+    r = db.one("SELECT MAX(last_seen) AS at FROM job_sources WHERE job_id=? AND is_employer_ats=1 AND active=1", (job_id,))
+    if not r or not r["at"]:
+        return None
+    return {"day": _day(r["at"]), "recent": (date.today() - date.fromisoformat(r["at"][:10])).days <= 7}
+
+
 def _money(r: dict) -> str:
     if r.get("pay_text"):
         return r["pay_text"]

@@ -18,6 +18,20 @@ COMMON_WORDS = frozenset(
     "is its me more my new no not of on or our out per so than that the their them then there these they "
     "this those to up us was we were what when where which who will with would you your".split())
 
+# work that is the same thing under another name: having used one of these proves the first word, nothing more
+IMPLIED = (("version control", ("git", "github", "gitlab", "bitbucket")),
+           ("LLM", ("langgraph", "langchain", "rag", "gemini api", "openai api", "claude api")),
+           ("generative AI", ("langgraph", "langchain", "rag", "gemini api", "openai api", "claude api")),
+           ("data analysis", ("pandas", "power bi", "tableau")),
+           ("data visualization", ("matplotlib", "power bi", "tableau", "seaborn")),
+           ("machine learning", ("scikit-learn", "pytorch", "tensorflow", "keras")),
+           ("deep learning", ("pytorch", "tensorflow", "keras")), ("REST API", ("rest apis",)))
+
+
+def implied(text_norm: str) -> list[str]:
+    return [t for t, proof in IMPLIED if any(has_term(text_norm, p) for p in proof)]
+
+
 NUM_RX = re.compile(r"(?<![A-Za-z])\$?\d[\d,]*(?:\.\d+)?%?")
 
 
@@ -51,6 +65,8 @@ class Facts:
         if isinstance(master.get("skills"), dict):  # their own group names, e.g. "AI / ML"
             self.text_all += "\n" + "\n".join(map(str, master["skills"]))
         self.norm = norm(self.text_all)
+        self.implied = implied(self.norm)
+        self.norm = norm("\n".join([self.text_all, *self.implied]))
         self.numbers = numbers_in(self.text_all)
         self.creds = canonical_credentials(resume_terms(master)) | \
             {c["name"] for c in detect_credentials(self.text_all)}

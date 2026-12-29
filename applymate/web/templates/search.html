@@ -48,7 +48,14 @@
 </aside>
 </div>
 {% if ran %}
-<h2 class="grouphead">{{ rows | length }} result{{ '' if rows | length == 1 else 's' }}{% if no_profile %} (keyword + location only, no profile){% endif %}</h2>
+<h2 class="grouphead">{{ total }} result{{ '' if total == 1 else 's' }}{% if no_profile %} (keyword + location only, no profile){% endif %}</h2>
+{% if ruled_out %}<p class="muted">{% if everything %}Includes {{ ruled_out }} that your profile rules out, listed last with the reason. <a href="?{{ link(everything=None) }}">Hide them</a>
+{% else %}{{ ruled_out }} more match your search but not your profile. <a href="?{{ link(everything=1) }}">Show them with the reason</a>{% endif %}</p>{% endif %}
 {{ job_table(p, rows, {}, None, False) }}
+{% if pages > 1 %}<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a class="btn sm" href="?{{ link(page=page - 1) }}">← Previous</a>{% endif %}
+  <span class="muted sm">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a class="btn sm" href="?{{ link(page=page + 1) }}">Next →</a>{% endif %}
+</nav>{% endif %}
 {% endif %}
 {% endblock %}

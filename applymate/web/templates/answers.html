@@ -3,13 +3,13 @@
 {% block title %}Application answers · ApplyMate{% endblock %}
 {% block body %}
 <h1>Application answers</h1>
-<p class="muted">Answer these once. Auto apply uses them on every form, with the resume built for that job, and doesn't stop to ask you again.</p>
+<p class="muted">Answer these once. Auto apply uses them on every form. The questions change with your answers, so you only see what applies to you. If an employer asks something new, you answer it once and it's kept here.</p>
 {% if off %}<p class="err">{{ off }}</p>{% endif %}
 {% if note %}<p class="welcome">{{ note }}</p>{% endif %}
 {% if left %}<p class="flag">{{ left | length }} still needed before auto apply can run: {{ left[:6] | join(', ') }}{% if left | length > 6 %} and more{% endif %}.</p>
 {% else %}<p class="ok">Auto apply is ready.</p>{% endif %}
 
-<form method="post" action="/p/{{ p.id }}/answers" class="stack">
+<form method="post" action="/p/{{ p.id }}/answers" class="stack" data-adapt>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if pending %}
   <section class="card" id="new">
@@ -34,7 +34,7 @@
     <div class="qgrid">
     {% for q in qs %}
       {% set v = a[q.key] if a.get(q.key) else (guess.get(q.key, '') if q.key not in a else '') %}
-      <label>{{ q.label }}{{ '*' if q.need }}
+      <label {% if q.when %}data-when="{{ q.when[0] }}" data-is="{{ q.when[1] | tojson | forceescape }}"{% endif %}>{{ q.label }}{{ '*' if q.need }}
         {% if q.options %}<select name="{{ q.key }}">{% if q.options[0] != 'Prefer not to say' %}<option value="">Choose…</option>{% endif %}{% for o in q.options %}<option {{ 'selected' if v == o }}>{{ o }}</option>{% endfor %}</select>
         {% else %}<input name="{{ q.key }}" value="{{ v }}" type="{{ q.kind if q.kind in ('email', 'tel', 'date', 'number') else 'text' }}" maxlength="300">{% endif %}
         {% if q.hint %}<span class="muted sm">{{ q.hint }}</span>{% endif %}

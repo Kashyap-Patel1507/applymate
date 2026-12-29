@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+from calendar import monthrange
+from datetime import date
 
 from ..util import norm
 
@@ -31,16 +33,59 @@ def month(text) -> tuple[int, int] | None:
     return (int(y), int(n)) if m and 1 <= int(n) <= 12 else None
 
 
-def like(when: tuple[int, int], sample: str) -> str:
+def whole(text, hint: str = "") -> tuple[int, int, int | None] | None:
+    """(year, month, day or None). `hint` is how the box wants it, which tells 03/05 (May 3) from 03/05 (March 5)."""
+    t = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", str(text or "").strip().lower())
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(t.*)?", t)
+    if m:
+        y, n, d = int(m[1]), int(m[2]), int(m[3])
+    elif m := re.fullmatch(r"(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{4})", t):
+        y, n, d = int(m[3]), int(m[1]), int(m[2])
+        if re.match(r"\s*d", hint.lower()) or n > 12:
+            n, d = d, n
+    elif (m := re.fullmatch(r"(?:[a-z]{3,9},? )?([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})", t)) and m[1] in MONTHS:
+        y, n, d = int(m[3]), MONTHS.index(m[1]) + 1, int(m[2])
+    elif (m := re.fullmatch(r"(\d{1,2})[ -]([a-z]{3})[a-z]*\.?,?[ -](\d{4})", t)) and m[2] in MONTHS:
+        y, n, d = int(m[3]), MONTHS.index(m[2]) + 1, int(m[1])
+    else:
+        got = month(t)
+        return (*got, None) if got else None
+    return (y, n, d) if 1 <= n <= 12 and 1 <= d <= 31 else None
+
+
+def typed(when: tuple[int, int, int | None], hint: str) -> str | None:
+    """The date in the format the box shows, such as DD/MM/YYYY; None when it shows none."""
+    y, n, d = when
+    m = re.search(r"(?i)\b(?:y{4}|m{1,4}|d{1,2})(?:[-/., ]+(?:y{4}|m{1,4}|d{1,2}))+\b", hint or "")
+    if not m or "y" not in m[0].lower() or d is None and "d" in m[0].lower():
+        return None
+    words = {"yyyy": str(y), "mmmm": FULL[n - 1], "mmm": FULL[n - 1][:3], "mm": f"{n:02}", "m": str(n), "dd": f"{d or 1:02}", "d": str(d or 1)}
+    return re.sub(r"(?i)y{4}|m{1,4}|d{1,2}", lambda x: words[x[0].lower()], m[0])
+
+
+FINISH = re.compile(r"(expected |anticipated )?(graduation|completion)( date)?")
+
+
+def day_for(when: tuple[int, int], label: str) -> int:
+    """The profile knows only the month: something starts on its first day and ends on its last, but never after today
+    when that month is this one."""
+    y, n = when
+    if not END.fullmatch(label) and not FINISH.fullmatch(label):
+        return 1
+    now = date.today()
+    return now.day if (y, n) == (now.year, now.month) else monthrange(y, n)[1]
+
+
+def like(when: tuple[int, int], sample: str, day: int = 1) -> str:
     """The date written the way the form writes it; `sample` is its current value or its placeholder."""
     y, n = when
     s = sample.strip().lower()
     if re.fullmatch(r"(\d{4}|yyyy)-(\d\d|mm)-(\d\d|dd)", s):
-        return f"{y}-{n:02}-01"
+        return f"{y}-{n:02}-{day:02}"
     if re.fullmatch(r"(\d{4}|yyyy)-(\d\d|mm)", s):
         return f"{y}-{n:02}"
     if re.fullmatch(r"(\d{1,2}|mm)/(\d{1,2}|dd)/(\d{4}|yyyy)", s):
-        return f"{n:02}/01/{y}"
+        return f"{n:02}/{day:02}/{y}"
     if re.match(r"[a-z]{3,9}\.? \d{4}$", s):
         return f"{MONTHS[n - 1].capitalize()} {y}"
     return f"{n:02}/{y}"
@@ -80,7 +125,8 @@ def part_of(q: dict, label: str, when: tuple[int, int], pick) -> str | None:
         return f"{n:02}"
     if q.get("hint", "").strip().lower() == "yyyy":
         return str(y)
-    return like(when, q["value"] or q.get("hint") or "")
+    sample = q["value"] or q.get("hint") or ("yyyy-mm-dd" if q["kind"] == "date" else "")          # a browser's own date box
+    return typed((*when, day_for(when, label)), q.get("hint") or "") or like(when, sample, day_for(when, label))
 
 
 def shorten(text: str, most: int) -> str:
@@ -117,7 +163,9 @@ def check(rows: list[dict], qs: list[dict], plain, texts: list[dict] | None = No
             want = part_of(q, label, when, pick)
             if not want:
                 continue
-            if old and (month(old) == when or norm(old) == norm(want) or old.isdigit() and want.isdigit() and int(old) == int(want)):
+            got = whole(old, q.get("hint") or "")
+            early = got and got[:2] == when and got[2] and END.fullmatch(label) and got[2] != day_for(when, label)      # the 1st, for an end date
+            if old and not early and (got and got[:2] == when or month(old) == when or norm(old) == norm(want) or old.isdigit() and want.isdigit() and int(old) == int(want)):
                 settled.add(q["id"])
                 continue
         elif ABOUT.fullmatch(label) and q["kind"] in ("long", "text"):

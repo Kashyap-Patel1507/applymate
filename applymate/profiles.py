@@ -199,6 +199,6 @@ def create_profile(settings: Settings, name: str, pid: str | None = None, email:
         (d / "cover_letter_base.md").write_text(
             "# Cover letter base (optional)\n\n"
             "Write a few sentences about your tone, personal story and motivations.\n"
-            "ApplyMate uses this for voice only; facts always come from master_resume.yaml.\n",
+            "ApplyMate uses this for voice only; facts always come from your profile.\n",
             encoding="utf-8")
     return prof

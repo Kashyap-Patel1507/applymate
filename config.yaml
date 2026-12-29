@@ -97,7 +97,7 @@ scoring:
 
 tailoring:
   model: claude-opus-5-5
-  effort: medium
+  effort: low               # medium thinks longer: about twice the time per resume
   min_coverage: 70          # retry once below this keyword coverage %
   use_llm: true             # false => deterministic rule-based tailoring only
   claude_code: true         # no API key? write with Claude Code signed in on this computer (uses that

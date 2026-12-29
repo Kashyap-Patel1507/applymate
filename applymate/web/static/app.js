@@ -372,6 +372,15 @@
     setTimeout(() => { b.textContent = 'Copy'; }, 2000);
   });
 
+  // ------------------------------------------------------------ questions that depend on another answer
+  $$('form[data-adapt]').forEach(f => {
+    const show = () => $$('[data-when]', f).forEach(l => {
+      const on = f.elements[l.dataset.when];
+      l.hidden = !!on && !JSON.parse(l.dataset.is).includes(on.value);
+    });
+    f.addEventListener('change', show); show();
+  });
+
   // ------------------------------------------------------------ misc
   const sw = $('[data-switch-profile]');
   if (sw) sw.addEventListener('change', () => {

@@ -14,6 +14,11 @@
 {% if q.get('welcome') %}<div class="welcome">🎉 Welcome, {{ p.name.split(' ')[0] }}! These are the open jobs that fit your profile, best match first.
   Add more skills or past roles on your <a href="/p/{{ p.id }}/profile">Profile</a> page to sharpen them.</div>{% endif %}
 
+<p class="tabhelp muted">{{ {'matches': 'Open jobs that fit your profile, best match first.', 'liked': 'Jobs you tapped ♥ on.', 'applied': 'Jobs you applied to that are still open. The Tracker has all of them.',
+  'all': "Every open job ApplyMate has found in Canada, including ones that don't fit your profile. Those say why.",
+  'flagged': "Jobs in your area of work that ask for something your profile doesn't show, such as a licence or security clearance. Each says what, so you can check before applying.",
+  'hidden': 'Jobs you marked as not interested.'}[tab] }}</p>
+
 <form class="filterbar" method="get">
   <input type="hidden" name="tab" value="{{ tab }}">
   <div class="fb-search">

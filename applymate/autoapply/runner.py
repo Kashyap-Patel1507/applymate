@@ -26,7 +26,8 @@ SIDE = _js("side.js")                    # job alert, newsletter and search boxe
 SCAN = f"() => {{ const SIDE = {SIDE}; return ({_js('scan.js')})(); }}"
 FIND_APPLY = _js("find_apply.js")
 EXTRA_SCHOOL = _js("extra_school.js")
-PICK_MONTH = _js("pick_month.js")
+PICK_DATE = _js("pick_date.js")
+NEAR = _js("near.js")
 SCHOOL = re.compile(r"(name of )?(school|university|college|institution)( (or|and) (school|university|college|institution))?( name)?")
 PLACE = re.compile(r"(job |work |company |school )?(location|city|country|province|state|address|postal code|phone( number)?)( .*)?")
 OPEN_FORMS = ("greenhouse", "ashby", "lever", "workable")
@@ -576,21 +577,103 @@ def type_in(fr, q: dict, value: str, enter: bool) -> None:
     fr.page.keyboard.press("Enter" if enter and q["kind"] != "long" else "Tab")
 
 
-def click_month(fr, q: dict, when: tuple[int, int]) -> None:
+def kept(q: dict, want: str, got: str) -> bool:
+    """Does the box hold what was entered? Sites may restyle it (spaces, dashes, a $ sign) but not change or cut it."""
+    if not got:
+        return False
+    a, b = history.whole(want, q.get("hint", "")), history.whole(got, q.get("hint", ""))
+    if a and b:
+        return a[:2] == b[:2] and (a[2] == b[2] or a[2] is None or b[2] is None)
+    if a and q["kind"] == "date":
+        return False
+    plain = lambda t: re.sub(r"^https?://(www\.)?|[\W_]", "", t.lower())
+    if plain(want) == plain(got) or q.get("max") and len(got) >= q["max"] and plain(want).startswith(plain(got)):
+        return True
+    x, y = re.sub(r"\D", "", want), re.sub(r"\D", "", got)
+    if not re.search(r"[a-z]", want + got, re.I) and len(x) >= 7:                   # a phone number, with or without the 1
+        return x.removeprefix("1") == y.removeprefix("1")
+    try:
+        return float(re.sub(r"[^\d.]", "", want)) == float(re.sub(r"[^\d.]", "", got)) and not re.search(r"[a-z]", want, re.I)
+    except ValueError:
+        return False
+
+
+STEP = {"type": "object", "properties": {"action": {"type": "string", "enum": ["click", "type", "give_up"]}, "target": {"type": "integer"},
+                                         "text": {"type": "string"}}, "required": ["action", "target", "text"], "additionalProperties": False}
+
+
+def by_sight(fr, q: dict, value: str, task: Task, steps: int = 8) -> bool:
+    """Last resort for a calendar or menu nothing else can work: Claude looks at what is clickable around the box and says what to
+    press. The value is already decided and is checked afterwards. Personal and contact details are never sent."""
+    s = task.settings
+    if A.PERSONAL.search(q["label"]) or q["kind"] not in ("date", "menu", "combo") and not history.whole(value) or not llm.backend(s):
+        return False
+    system, did = (s.prompts_dir / "work_control.md").read_text(encoding="utf-8"), []
+    same = lambda: next((x for x in fr.evaluate(SCAN) if key(x) == key(q)), None)
+    now = same()
+    if not now:
+        return False
+    fr.locator(f'[data-am="{now["id"]}"]').click(timeout=3000)
+    for _ in range(steps):
+        fr.page.wait_for_timeout(300)
+        now = same()
+        if not now:
+            return False
+        if did and kept(now, value, now["value"]):
+            return True
+        box = fr.locator(f'[data-am="{now["id"]}"]')
+        near = box.evaluate(NEAR)
+        try:
+            r = llm.call_claude(system, json.dumps({"question": A.tidy(q["label"])[:200], "value": value, "format": q.get("hint", ""),
+                                "box_now": now["value"][:80], "done_so_far": did, "clickable": near}, ensure_ascii=False),
+                                s.get("tailoring", "model", default="claude-opus-5-5"), "low", settings=s, schema=STEP)
+        except llm.LLMUnavailable:
+            return False
+        if r.get("action") == "click" and any(x["n"] == r.get("target") for x in near):
+            fr.locator(f'[data-am-near="{r["target"]}"]').first.click(timeout=3000)
+            did.append("clicked " + near[r["target"]]["says"])
+        elif r.get("action") == "type" and kept({**now, "kind": "text"}, value, str(r.get("text") or "")):
+            type_in(fr, now, str(r["text"]), enter=True)
+            did.append(f"typed {r['text']}")
+        else:
+            return False
+    now = same()
+    return bool(now and kept(now, value, now["value"]))
+
+
+def click_date(fr, q: dict, when: tuple[int, int, int | None]) -> None:
     box = fr.locator(f'[data-am="{q["id"]}"]')
     fr.page.keyboard.press("Escape")
     box.evaluate("e => e.blur()")
     box.click(timeout=3000)
     fr.page.wait_for_timeout(500)
-    how = box.evaluate(PICK_MONTH, list(when))
+    how = box.evaluate(PICK_DATE, list(when))
     if how != "ok":                                 # what the box is made of, for fixing it later; no answers in it
         made = box.evaluate("e => { const p = e.parentElement.parentElement.cloneNode(true); p.querySelectorAll('input').forEach(x => x.removeAttribute('value')); return p.outerHTML.slice(0, 1500); }")
         log.warning("auto apply: calendar", extra={"data": {"how": how, "made": made}})
-        type_in(fr, q, f"{when[1]:02}/{when[0]}", enter=True)
+        type_in(fr, q, history.typed(when, q.get("hint", "")) or (f"{when[1]:02}/{when[2]:02}/{when[0]}" if when[2] else f"{when[1]:02}/{when[0]}"), enter=True)
 
 
-def fill_again(fr, q: dict, values: list[str]) -> None:
-    """Fill one question. Sites redraw the form after an answer, so find the question again if it moved."""
+# Enter in a box, or a badly made calendar button, can send the whole form. Only the person's Submit may do that.
+HOLD = """on => { window.__amStop = window.__amStop || (e => { e.preventDefault(); e.stopImmediatePropagation(); });
+  window[on ? 'addEventListener' : 'removeEventListener']('submit', window.__amStop, true); }"""
+
+
+def fill_again(fr, q: dict, values: list[str], task: Task | None = None) -> None:
+    """Fill one question with sending switched off."""
+    fr.evaluate(HOLD, True)
+    try:
+        _fill_again(fr, q, values, task)
+    finally:
+        try:
+            fr.evaluate(HOLD, False)
+        except Exception:                           # the page is gone, and the hold with it
+            pass
+
+
+def _fill_again(fr, q: dict, values: list[str], task: Task | None) -> None:
+    """Fill one question and look that the box kept it: put it in, else type it, else click it in the calendar, else let Claude
+    work the control. Sites redraw the form after an answer, so find the question again if it moved."""
     err: Exception | None = None
     for turn in range(3):
         now = next((x for x in fr.evaluate(SCAN) if key(x) == key(q)), None)
@@ -599,24 +682,31 @@ def fill_again(fr, q: dict, values: list[str]) -> None:
                 if not fr.locator(f'[data-am="{now["id"]}"], [data-am="{now["id"]}-0"]').count():
                     continue
                 now = {**now, "options": now["options"] or q["options"]}
-                when = history.month(values[0]) if now["kind"] in ("text", "date") else None
-                if turn == 2 and when:
-                    click_month(fr, now, when)
+                when = history.whole(values[0], now.get("hint", "")) if now["kind"] in ("text", "date") else None
+                full = when and (when if when[2] else (*when[:2], history.day_for(when[:2], A._plain(now["label"]))))
+                value = when and (history.typed(when, now.get("hint", "")) or history.typed(full, now.get("hint", ""))) or values[0]
+                if when and (turn == 2 or not fr.locator(f'[data-am="{now["id"]}"]').is_editable(timeout=1000)):
+                    click_date(fr, now, full)
                 elif turn and now["kind"] in ("text", "long", "date", "number"):
-                    type_in(fr, now, values[0], enter=turn == 2)
+                    type_in(fr, now, value, enter=turn == 2)
                 else:
-                    fill(fr, now, values)
+                    fill(fr, now, [value, *values[1:]])
                 if now["kind"] not in ("text", "long", "date", "number", "select"):
                     return
                 fr.page.wait_for_timeout(200)       # some boxes empty themselves: look before moving on
                 after = next((x for x in fr.evaluate(SCAN) if key(x) == key(q)), None)
-                if not after or after["value"] and (not history.month(values[0]) or not history.month(after["value"])
-                                                    or history.month(after["value"]) == history.month(values[0])):
+                if not after or after["value"] and (now["kind"] == "select" or kept(after, value, after["value"])):
                     return
                 err = ValueError(f"the box didn't keep it ({now['kind']}, hint {now['hint']!r})")
             except Exception as e:
                 err = e
         fr.page.wait_for_timeout(700)
+    if task and q["kind"] in ("text", "date", "menu", "combo") and len(values) == 1:
+        try:
+            if by_sight(fr, q, values[0], task):
+                return
+        except Exception as e:
+            log.warning("auto apply: by sight", extra={"data": {"q": q["label"][:120], "err": f"{type(e).__name__}: {e}"[:200]}})
     raise err or ValueError("the question is gone")
 
 
@@ -740,7 +830,7 @@ def fill_page(page, task: Task, say, show: bool = True, patience: int = 900) -> 
                 continue
             task.done.add(key(q))
             try:
-                fill_again(fr, q, got[q["id"]])
+                fill_again(fr, q, got[q["id"]], task)
             except Exception as e:
                 log.warning("auto apply: could not fill", extra={"data": {"job": task.job["id"], "q": q["label"][:120], "kind": q["kind"],
                                                                           "err": f"{type(e).__name__}: {e}"[:200]}})
@@ -765,8 +855,9 @@ def help_with(page, fr, task: Task, q: dict, say, seconds: int, show: bool) -> N
                 "hint": q.get("hint"), "choices": len(q["options"]), "first": q["options"][:4], "history": q.get("history")}})
     if not show:
         raise Stop("needs_you", f"Couldn't fill in: {what}")
+    was = next((x["value"] for x in fr.evaluate(SCAN) if key(x) == key(q)), "")           # wrong or cut off: it has to change
     say("help", f"Please answer this one in the Chrome window: {what}. ApplyMate fills in the rest.")
-    if not wait_for(page, seconds, lambda: any(key(x) == key(q) and x["value"] for x in fr.evaluate(SCAN)), task, say, True):
+    if not wait_for(page, seconds, lambda: any(key(x) == key(q) and x["value"] and x["value"] != was for x in fr.evaluate(SCAN)), task, say, True):
         raise Stop("needs_you", f"Couldn't fill in: {what}")
     task.mine.add(key(q))
     say("filling", "Filling in the form")

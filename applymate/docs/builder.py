@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -33,7 +34,13 @@ from .resume_model import (HEADINGS, ResumeDoc, Target, all_dates, build_resume,
 
 log = get_logger("builder")
 
-NOT_SKILLS = COMMON_WORDS | {"location", "recruitment", "deadline", "salary", "note", "job", "id", "ms"}
+NOT_SKILLS = COMMON_WORDS | {"location", "recruitment", "deadline", "salary", "note", "job", "id", "ms", "st", "coo", "cio", "cto", "cmo", "chro", "amazon"}       # AWS is counted by its own name
+
+
+def _shouted(term: str, jd: str) -> bool:
+    """Capitals that are no skill: an ordinary word in a heading ("CENTRE"), or a code such as "ET27"."""
+    return term.isupper() and len(term) > 1 and (bool(re.fullmatch(r"[A-Z]{2}\d{2}", term)) or
+                                                 len(term) > 4 and bool(re.search(rf"\b{re.escape(term.lower())}\b", jd)))
 
 
 class TailorError(Exception):
@@ -51,11 +58,11 @@ def load_target(settings: Settings, db: DB, profile: Profile, job_id: int) -> Ta
     master = profile.master_resume()
     fields = load_fields(settings)
     kws = extract_keywords(job["title"], body, resume_terms(master) + list(profile.data.get("skills") or []),
-                           fields, limit=45)
+                           {k: v for k, v in fields.items() if k == job.get("field")}, limit=45)     # "store" is no skill in a software job
     # the employer's name, the city and layout words are not skills
     company = set(norm(job["company"]).split())
     kws = [k for k in kws if norm(k.term) not in company and norm(k.term) not in CITIES
-           and norm(k.term) not in PROV_LOOKUP and norm(k.term) not in NOT_SKILLS][:30]
+           and norm(k.term) not in PROV_LOOKUP and norm(k.term) not in NOT_SKILLS and not _shouted(k.term, body)][:30]
     req = [c["name"] for c in (job.get("credentials") or []) if c.get("required")]
     t = Target(job_id=job_id, title=job["title"], company=job["company"], city=job.get("city"),
                job_type=job.get("job_type") or "full-time", seniority=job.get("seniority") or "junior",
@@ -64,6 +71,16 @@ def load_target(settings: Settings, db: DB, profile: Profile, job_id: int) -> Ta
                hiring_manager=job.get("hiring_manager"), jd_md=body, req_id=str(job.get("req_id") or ""))
     t.page_limit = page_limit_for(t)
     return t
+
+
+def unproven(settings: Settings, db: DB, profile: Profile, job_id: int) -> list[str]:
+    """Skills the posting asks for that the person's record doesn't show."""
+    try:
+        t = load_target(settings, db, profile, job_id)
+    except TailorError:
+        return []
+    facts = Facts(profile.master_resume())
+    return [k.term for k in t.keywords if not facts.has(k.term)]
 
 
 def output_paths(profile: Profile, t: Target) -> dict:
@@ -201,14 +218,15 @@ def ask_claude(settings: Settings, profile: Profile, t: Target, master: dict, fa
     effort = settings.get("tailoring", "effort", default="medium")
     raw = llm.call_claude(system, user, model, effort, settings=settings)
     plan, problems = kit.check_plan(raw, ck)
-    if not problems:
-        return plan, []
+    if not kit.is_short(plan, master):
+        return plan, [f"Left out by the checks: {p}" for p in problems if "copies a resume bullet" not in p]
     log.info("claude draft needs %d correction(s)", len(problems))
     fix = (f"{user}\n\n## Your first draft\n{json.dumps(raw, ensure_ascii=False)}\n\n## Problems the checker found\n"
            + "\n".join(f"- {p}" for p in problems[:40])
-           + "\n\nReturn the complete JSON again with every problem fixed and everything else unchanged.")
+           + "\n\nReturn only what needs fixing: each experience or project entry with a problem (its id and all its bullets), and all 4 "
+             "paragraphs of the cover letter only if the letter has a problem. Leave every other list empty.")
     try:
-        second, left = kit.check_plan(llm.call_claude(system, fix, model, effort, settings=settings), ck)
+        second, left = kit.check_plan(kit.merge(raw, llm.call_claude(system, fix, model, effort, settings=settings)), ck)
         return kit.better(plan, second), [f"Left out or still short after corrections: {p}" for p in left]
     except llm.LLMUnavailable as e:
         return plan, [f"Corrections unavailable ({e})", *(f"Left out: {p}" for p in problems)]
@@ -225,7 +243,7 @@ def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force:
     master = kit.apply_rules(profile.master_resume(), profile.get("resume_rules"))
     contact = master.get("contact") or {}
     if not contact.get("name") or not contact.get("email"):
-        raise TailorError("master_resume.yaml needs contact.name and contact.email")
+        raise TailorError("Add your name and email under Resume details on your Profile page")
     if not kit.linkedin_link(contact.get("linkedin") or ""):
         raise TailorError("Add your LinkedIn link on your Profile page first. Every resume needs it.")
     facts = Facts(master)
@@ -252,6 +270,7 @@ def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force:
         tp.layout = t.layout = doc.layout
         if plan:
             kit.use_plan(doc, plan)
+        kit.add_proven(doc, t.keywords, facts)
         base = copy.deepcopy(doc)
         pdf, font, margin = render_resume(settings, doc, tp)
         rep = _check_resume(doc, tp, pdf)
@@ -389,7 +408,7 @@ def write_notes(path: Path, t: Target, reps: list[ParseReport], crep: ParseRepor
         "## ATS keyword coverage", "",
         f"- **Tailored resume: {rep.coverage}%** (master resume before tailoring: {before}%)",
         f"- Matched keywords: {', '.join(rep.matched) or '-'}",
-        f"- In your master_resume but didn't fit: {', '.join(missing_in_master) or '-'}",
+        f"- In your profile but didn't fit: {', '.join(missing_in_master) or '-'}",
         f"- You don't have this (not claimed anywhere): {', '.join(dont_have) or '-'}", "",
         "## Job keywords (weighted by where they appear)", "",
         "| keyword | weight | sections | must-have |", "|---|---|---|---|",
@@ -409,6 +428,6 @@ def write_notes(path: Path, t: Target, reps: list[ParseReport], crep: ParseRepor
     if notes:
         lines += ["## Notes", ""] + [f"- {n}" for n in notes] + [""]
     lines += ["## Honesty", "",
-              "Every skill, licence, date and number in these documents comes from master_resume.yaml. "
+              "Every skill, licence, date and number in these documents comes from your profile. "
               "Missing requirements are listed above and were not added to the documents.", ""]
     path.write_text("\n".join(lines), encoding="utf-8")

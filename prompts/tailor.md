@@ -36,7 +36,9 @@ Write the content of a tailored resume and cover letter for this opening. The pr
 
 ## What to return
 - skills: the candidate's own skills in 4 to 6 named groups, the job's skills first. Use exact strings from the record.
-- experience: every experience entry, in the order given, with its id and 4 to 5 bullets, strongest for this job first.
+- experience: every experience entry, in the order given, with its id and 5 bullets (4 if the entry has little), strongest for this job first.
+  Choose the parts of that job's real work that matter most to this posting, so two postings get different bullets.
+  Every keyword the candidate can prove must appear in the resume, spelled as in the posting, where it is true.
   Rewrite every bullet for this job with its exact keywords where they are true. Never return a bullet unchanged.
   Start with the impact, use numbers where the entry has them, and keep each bullet to one sentence of 15 to 30 words.
   If an entry has fewer than 4 facts, split a fact that covers several things into separate bullets. Do not pad it with

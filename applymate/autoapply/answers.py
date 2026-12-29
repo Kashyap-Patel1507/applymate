@@ -17,8 +17,18 @@ DECLINE = "Prefer not to say"
 ONE_SCHOOL = "Only the school above"
 
 
-def Q(key, label, options=None, pat=None, need=False, hint="", kind="text"):
-    return {"key": key, "label": label, "options": options, "pat": pat, "need": need, "hint": hint, "kind": kind}
+def Q(key, label, options=None, pat=None, need=False, hint="", kind="text", when=None):
+    """`when` = (another question, the answers to it that make this one apply). It is not asked, needed or used otherwise."""
+    return {"key": key, "label": label, "options": options, "pat": pat, "need": need, "hint": hint, "kind": kind, "when": when}
+
+
+PERMITS = ("Study permit (can work on or off campus)", "Study permit with co-op work permit", "Post-graduation work permit",
+           "Open work permit", "Employer-specific work permit", "Other")
+NO_SCHOOL = "None yet"
+LEVELS = (NO_SCHOOL, "High school", "Trade certificate or apprenticeship", "College certificate or diploma", "Bachelor's degree",
+          "Master's degree", "Doctorate", "Professional degree (law, medicine and others)")
+STUDIED = ("", *LEVELS[2:])                      # "" = not answered yet: still ask
+STUDENT = ("enrolled", ("Yes",))
 
 
 # `pat` answers a form question directly. It must only match wording that means exactly this question;
@@ -27,11 +37,13 @@ GROUPS: list[tuple[str, str, list[dict]]] = [
     ("About you", "", [
         Q("first_name", "Legal first name", pat=r"(legal )?(first|given) name", need=True),
         Q("last_name", "Legal last name", pat=r"(legal )?(last|family) name|surname", need=True),
+        Q("middle_name", "Middle name", pat=r"(legal )?middle (name|initial)s?"),
         Q("preferred_name", "Preferred first name", pat=r"preferred (first )?name"),
         Q("email", "Email", pat=r"e-?mail( address)?", need=True, kind="email"),
         Q("phone", "Phone", pat=r"(mobile |cell )?(phone|telephone)( number)?", need=True, kind="tel"),
         Q("phone_type", "Phone type", ("Mobile", "Landline"), pat=r"phone (device )?type|type of phone"),
         Q("address", "Street address", pat=r"(street )?address( line 1)?", need=True),
+        Q("address2", "Apartment, suite or unit", pat=r"(street )?address( line)? ?2|(apartment|apt|suite|unit)( number)?( (apartment|apt|suite|unit)( number)?)*"),
         Q("city", "City", pat=r"(current )?city|city of residence", need=True),
         Q("province", "Province", pat=r"province|state|(province|state)( or | )(state|province)", need=True),
         Q("postal", "Postal code", pat=r"(zip|postal)( or | )?(zip|postal)? ?code|post ?code", need=True),
@@ -47,8 +59,8 @@ GROUPS: list[tuple[str, str, list[dict]]] = [
         Q("status", "What is your status in Canada?", ("Canadian citizen", "Permanent resident", "Study permit (can work on or off campus)",
           "Study permit with co-op work permit", "Post-graduation work permit", "Open work permit", "Employer-specific work permit",
           "Other"), need=True),
-        Q("permit_expiry", "Permit expiry date", kind="date", hint="Leave empty if you don't have a permit."),
-        Q("permit_limits", "Any limits on your work", hint="For example: up to 24 hours a week during term."),
+        Q("permit_expiry", "Permit expiry date", kind="date", when=("status", PERMITS)),
+        Q("permit_limits", "Any limits on your work", hint="For example: up to 24 hours a week during term.", when=("status", PERMITS)),
         Q("sponsorship", "Will you now or later need an employer to sponsor a visa or work permit?", YN, need=True,
           pat=r"(will|do) you (now or (in the future|at any point in the future|later) )?(need|require)( visa| immigration| employer)* sponsorship"
               r"( to work in canada| for (an )?employment( visa status)?)?( now or in the future)?"),
@@ -56,37 +68,52 @@ GROUPS: list[tuple[str, str, list[dict]]] = [
     ]),
     ("Availability and pay", "", [
         Q("start_date", "Earliest start date", need=True, kind="date", pat=r"(what is your )?(earliest|ideal|available|preferred|desired) start date|date available( for hire| to start)?|when (can|could) you start"),
-        Q("term_lengths", "Co-op or internship lengths you accept", hint="For example: 4, 8 or 12 months", need=True),
+        Q("term_lengths", "Co-op or internship lengths you accept", hint="For example: 4, 8 or 12 months", need=True, when=STUDENT),
         Q("notice", "Notice period", need=True, hint="For example: none, or 2 weeks"),
         Q("pay_hour", "Pay you expect per hour (CAD)", need=True, kind="number"),
         Q("pay_year", "Pay you expect per year (CAD)", need=True, kind="number"),
         Q("full_time", "Can you work full time (35-40 hours a week)?", YN, need=True),
         Q("shifts", "Can you work evenings, weekends or rotating shifts?", ("Yes", "No", "Sometimes"), need=True),
+        Q("days", "Days and times you can work", hint="For example: any day, or weekdays after 4 pm"),
+        Q("hours_week", "Hours a week you want", kind="number", pat=r"(desired |preferred )?hours (per|a) week"),
+        Q("lift", "Can you lift up to 23 kg (50 lb)?", YN, hint="Asked for trades, warehouse, retail and care jobs."),
         Q("overtime", "Can you work overtime when needed?", YN),
         Q("relocate", "Would you relocate for a job in Canada?", ("Yes", "No", "Only some cities"), need=True),
-        Q("relocate_where", "Cities you would move to", hint="Leave empty for anywhere"),
+        Q("relocate_where", "Cities you would move to", hint="Leave empty for anywhere", when=("relocate", ("Yes", "Only some cities"))),
         Q("onsite", "Can you work on site or hybrid?", YN, need=True),
         Q("travel", "How much travel is fine?", ("None", "Up to 25%", "Up to 50%", "Any amount"), need=True),
         Q("licence", "Driver's licence", ("None", "G1 / learner", "G2 / intermediate", "Full (G / Class 5)"), need=True),
         Q("car", "Do you have reliable access to a car?", YN),
     ]),
     ("Education", "", [
+        Q("education_level", "Highest education you finished", LEVELS, pat=r"(what is (your|the) )?highest (level of )?(education|degree)( level)?( (you have )?(completed|obtained|attained|achieved|received))?|(education|degree) level|level of education"),
         Q("enrolled", "Are you a student now?", YN, need=True, pat=r"are you (currently )?(a student|enrolled|attending)(( in| at)? (a |an )?(university|college|post-?secondary( institution)?)( in canada)?)?"),
-        Q("school", "School", pat=r"(school|university|college|institution)( (or|and) (school|university|college|institution))?( name)?", need=True),
-        Q("form_schools", "Schools to list on application forms", (ONE_SCHOOL, "All my schools"), hint="Your resume still shows all of them."),
-        Q("degree", "Degree or program", pat=r"degree|program( of study)?|field of study|discipline|major", need=True),
-        Q("graduation", "Graduation month and year", hint="For example: December 2027", need=True,
+        Q("school", "School", pat=r"(school|university|college|institution)( (or|and) (school|university|college|institution))?( name)?", need=True, when=("education_level", STUDIED)),
+        Q("form_schools", "Schools to list on application forms", (ONE_SCHOOL, "All my schools"), hint="Your resume still shows all of them.", when=("education_level", STUDIED)),
+        Q("degree", "Degree or program", pat=r"degree|program( of study)?|field of study|discipline|major", need=True, when=("education_level", STUDIED)),
+        Q("program_start", "Program start month and year", hint="For example: September 2025"),
+        Q("graduation", "Graduation month and year", hint="For example: December 2027. If you already finished, when you did.", need=True, when=("education_level", STUDIED),
           pat=r"(what is your )?(expected|anticipated)? ?graduation (date|month and year)|when (do|will) you (expect to )?graduate"),
         Q("gpa", "GPA", pat=r"(cumulative |current )?gpa|grade point average"),
-        Q("coop", "Is a co-op or internship part of your program?", YN, need=True),
-        Q("returning", "Will you go back to school after the work term?", YN, need=True),
+        Q("coop", "Is a co-op or internship part of your program?", YN, need=True, when=STUDENT),
+        Q("returning", "Will you go back to school after the work term?", YN, need=True, when=STUDENT),
+    ]),
+    ("Licences and references", "Fill in what your field asks for: nursing, trades, driving, teaching, security and others. Leave the rest empty.", [
+        Q("prof_licence", "Professional licence, ticket or registration", hint="For example: RN, Red Seal 309A, Security guard licence",
+          pat=r"(professional )?(licen[cs]e|registration|certification)( (name|type))?"),
+        Q("prof_number", "Its number", pat=r"(professional )?(licen[cs]e|registration|certificate) (number|no)"),
+        Q("prof_body", "Who issued it", hint="For example: College of Nurses of Ontario", pat=r"issuing (body|authority|organi[sz]ation)|(licen[cs]e )?issued by"),
+        Q("prof_expiry", "Its expiry date", kind="date", pat=r"(licen[cs]e|registration|certificate|certification) (expiry|expiration)( date)?"),
+        Q("reference1", "First reference", hint="Name, job title, company, phone and email. Ask them first."),
+        Q("reference2", "Second reference", hint="Name, job title, company, phone and email"),
+        Q("leaving", "Why you left, or want to leave, your last job", pat=r"reason for leaving( (your )?(last|current|previous|present) (job|position|employer))?"),
     ]),
     ("Background", "", [
         Q("clearance", "Government of Canada security clearance", ("None", "Reliability status", "Secret", "Top Secret"), need=True),
         Q("clearance_ok", "Would you go through security screening?", YN, need=True),
         Q("background_ok", "Do you agree to a background check?", YN, need=True, pat=r"(do you (agree|consent)|are you willing) to (undergo |complete )?a (criminal )?background (check|verification)"),
         Q("convicted", "Do you have a criminal conviction without a pardon?", YN, need=True, pat=r"have you (ever )?been convicted of (a|any) (crime|criminal offen[cs]e)( for which (you have not been granted )?a pardon.*)?"),
-        Q("worked_for", "Companies you have worked for before", hint="All of them, separated by commas. Used for “have you worked here before?”", need=True),
+        Q("worked_for", "Companies you have worked for before", hint="All of them, separated by commas, or None if this is your first job. Used for “have you worked here before?”", need=True),
         Q("relatives", "Companies where a relative works", hint="Leave empty if none"),
         Q("contact_employer", "May employers contact your current or last employer?", YN, need=True, pat=r"may we contact your (current|present|last|previous) employer"),
         Q("noncompete", "Are you bound by a non-compete or similar agreement?", YN, need=True, pat=r"are you (currently )?(bound by|subject to|party to) (a|any) (non-?compete|non-?competition|restrictive covenant)[a-z ,/-]*"),
@@ -95,6 +122,7 @@ GROUPS: list[tuple[str, str, list[dict]]] = [
     ("Languages and other", "", [
         Q("english", "English", ("Basic", "Intermediate", "Fluent", "Native"), need=True),
         Q("french", "French", ("None", "Basic", "Intermediate", "Fluent", "Native"), need=True),
+        Q("other_languages", "Other languages you speak", pat=r"(other|additional) languages( spoken)?|(what )?languages( do you)? (spoken|speak)"),
         Q("source", "How did you hear about us?", pat=r"how did you (first )?(hear|learn|find out) about (us|this (job|role|position|opportunity|opening)|[a-z ]{2,30})", need=True),
         Q("texts", "Can employers text you?", YN, need=True),
         Q("future_jobs", "Can employers keep your details for future jobs?", YN, need=True),
@@ -113,6 +141,13 @@ GROUPS: list[tuple[str, str, list[dict]]] = [
 ]
 ALL = {q["key"]: q for _t, _h, qs in GROUPS for q in qs}
 DIVERSITY = {q["key"] for q in GROUPS[-1][2]}
+
+
+def applies(q: dict, a: dict) -> bool:
+    """Does this question concern this person? A permit date doesn't for a citizen, nor a work term for someone not studying."""
+    return not q["when"] or str(a.get(q["when"][0]) or "") in q["when"][1]
+
+
 PERSONAL = re.compile(r"\b(gender|sex|pronouns?|race|racial|ethnic\w*|indigenous|aboriginal|first nations|disabilit\w+|veteran|"
                       r"sexual|lgbt\w*|2slgbt\w*|visible minority|transgender|religio\w+|marital)\b", re.I)
 # only a saved answer may decide these, never a guess from the resume
@@ -158,7 +193,7 @@ def suggestions(master: dict) -> dict:
 
 def missing(data: dict) -> list[str]:
     a = data["answers"]
-    out = [q["label"] for q in ALL.values() if q["need"] and not str(a.get(q["key"]) or "").strip()]
+    out = [q["label"] for q in ALL.values() if q["need"] and applies(q, a) and not str(a.get(q["key"]) or "").strip()]
     return out + ([] if data.get("auto_submit") else ["Your permission to submit applications"])
 
 
@@ -215,13 +250,13 @@ def direct(q: dict, data: dict) -> str | None:
         return ", ".join(str(x) for x in place) if all(place) else None
     for key, d in ALL.items():
         if d["pat"] and re.fullmatch(d["pat"], label):
-            v = str(a.get(key) or "").strip()
+            v = str(a.get(key) or "").strip() if applies(d, a) else ""
             if not v and key in DIVERSITY:
                 v = DECLINE
             if not v:
                 return None
             if q["options"]:
-                return pick(q["options"], v)
+                return pick(q["options"], v) or (degree_level(q["options"], v) if key == "education_level" else None)
             return None if v == DECLINE else v
     return None
 
@@ -236,7 +271,8 @@ def ask_later(data: dict, q: dict, company: str) -> None:
 
 def for_claude(data: dict) -> dict:
     """Saved answers Claude may use: no diversity answers and no contact details."""
-    skip = DIVERSITY | {"email", "phone", "address", "postal"}
+    skip = DIVERSITY | {"email", "phone", "address", "address2", "postal", "prof_number", "reference1", "reference2"}
+    skip |= {k for k, d in ALL.items() if not applies(d, data["answers"])}
     out = {k: v for k, v in data["answers"].items() if k not in skip and str(v or "").strip()}
     out.update({f"extra{i}": f"{e['q']} -> {e['a']}" for i, e in enumerate(data.get("extra") or [])
                 if e.get("a") and not PERSONAL.search(e["q"])})

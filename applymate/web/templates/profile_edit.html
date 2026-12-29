@@ -18,6 +18,66 @@
   <p class="sm">Auto apply fills in forms with your saved answers. <a href="/p/{{ p.id }}/answers">Application answers</a></p>
 </section>
 
+<section class="card" id="looking">
+  <h2>What you're looking for</h2>
+  <p class="muted sm">This decides which jobs you see and how they are ranked. Separate entries with commas.</p>
+  {% if looking %}<p class="{{ 'ok' if looking == 'ok' else 'err' }}">{{ 'Saved. Your jobs are ranked again.' if looking == 'ok' else looking }}</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/profile" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Job titles you want <input name="target_titles" value="{{ look.lists.target_titles }}" placeholder="Data Analyst, Registered Nurse, Electrician"></label>
+    <label>Skills <textarea name="skills" rows="3">{{ look.lists.skills }}</textarea></label>
+    <label>Licences and certifications you hold <input name="certifications_licences" value="{{ look.lists.certifications_licences }}" placeholder="G licence, First Aid/CPR"></label>
+    {% for key, title, choices in [('job_types', 'Job types', JOB_TYPES), ('seniority', 'Experience level', SENIORITIES), ('work_mode', 'Where you work', ['remote', 'hybrid', 'on-site'])] %}
+    <fieldset><legend>{{ title }}</legend>{% for x in choices %}<label class="chk"><input type="checkbox" name="{{ key }}" value="{{ x }}" {{ 'checked' if x in (p.data[key] or []) }}> {{ x | nice }}</label>{% endfor %}</fieldset>
+    {% endfor %}
+    <fieldset><legend>Fields of work</legend>{% for fid, f in FIELDS.items() %}<label class="chk"><input type="checkbox" name="fields" value="{{ fid }}" {{ 'checked' if fid in (p.data.fields or []) }}> {{ f.label or fid }}</label>{% endfor %}</fieldset>
+    <div class="qgrid">
+      <label>Cities you want <input name="preferred_locations" value="{{ look.lists.preferred_locations }}" placeholder="Toronto, Windsor"></label>
+      <label>Longest commute in km <input name="max_commute_km" value="{{ p.data.max_commute_km or '' }}" inputmode="numeric"></label>
+      <label>Minimum pay <input name="pay" value="{{ '%g' | format(look.pay.amount) if look.pay.amount and look.pay.amount < 100000 else (look.pay.amount | int if look.pay.amount else '') }}" inputmode="decimal"></label>
+      <label>Paid per <select name="pay_period"><option value="hour">Hour</option><option value="year" {{ 'selected' if look.pay.period == 'year' }}>Year</option></select></label>
+      <label>Co-op or intern terms <input name="terms" value="{{ look.terms }}" placeholder="May 2027, September 2027"></label>
+      <label>Term lengths in months <input name="lengths" value="{{ look.lengths }}" placeholder="4, 8"></label>
+      <label>Companies to watch <input name="watchlist_companies" value="{{ look.lists.watchlist_companies }}"></label>
+      <label>Hide jobs that mention <input name="exclude_keywords" value="{{ look.lists.exclude_keywords }}" placeholder="commission only"></label>
+    </div>
+    <label class="chk"><input type="checkbox" name="anywhere_in_canada" value="1" {{ 'checked' if p.data.anywhere_in_canada }}> Open to jobs anywhere in Canada</label>
+    <fieldset><legend>Flag jobs that ask for</legend>{% for k, t in PF.FLAGS %}<label class="chk"><input type="checkbox" name="flags" value="{{ k }}" {{ 'checked' if k in look.flags }}> {{ t }}</label>{% endfor %}</fieldset>
+    <fieldset><legend>Alerts</legend>
+      <label>Send to <input name="notify_email" type="email" value="{{ look.notify.email or '' }}"></label>
+      <label class="chk"><input type="checkbox" name="instant_alerts" value="1" {{ 'checked' if look.notify.instant_alerts }}> Strong matches right away</label>
+      <label class="chk"><input type="checkbox" name="weekly_digest" value="1" {{ 'checked' if look.notify.weekly_digest }}> Weekly summary</label></fieldset>
+    <div><button class="btn primary" data-loading="Saving and ranking your jobs…">Save</button></div>
+  </form>
+</section>
+
+<section class="card" id="details">
+  <h2>Resume details</h2>
+  <p class="muted sm">Resumes and cover letters use only what is on this page. To remove a project, licence or activity, clear its name.</p>
+  {% if details %}<p class="{{ 'ok' if details == 'ok' else 'err' }}">{{ 'Saved.' if details == 'ok' else details }}</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/details" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="qgrid">{% for k, t in PF.CONTACT %}<label>{{ t }}{{ '*' if k in ('name', 'email') }} <input name="c_{{ k }}" value="{{ det.contact[k] or '' }}" {{ 'required' if k in ('name', 'email') }}></label>{% endfor %}</div>
+    <label>Headline <input name="headline" value="{{ det.headline }}" placeholder="Data Analyst"></label>
+    <label>Summary <textarea name="summary" rows="3" maxlength="3000">{{ det.summary }}</textarea></label>
+    <h3>Skills by group</h3>
+    {% for g, v in det.groups + [('', '')] %}<div class="skillrow"><label>Group <input name="group{{ loop.index0 }}" value="{{ g }}" placeholder="New group"></label>
+      <label>Skills <input name="skills{{ loop.index0 }}" value="{{ v }}"></label></div>{% endfor %}
+    <div class="qgrid">{% for k, t in PF.LISTS if k in det.simple %}<label>{{ t }} <input name="{{ k }}" value="{{ det.simple[k] }}"></label>{% endfor %}</div>
+    {% set names = {'name': 'Name', 'title': 'Role or activity', 'company': 'Organization', 'link': 'Link', 'tech': 'Tools used', 'start': 'Start', 'end': 'End', 'issuer': 'Issued by', 'number': 'Number', 'date': 'Date', 'expires': 'Expires'} %}
+    {% for section, title, add in [('projects', 'Projects', 'Add a project'), ('licences_certifications', 'Licences and certifications', 'Add a licence or certificate'), ('volunteer', 'Activities and volunteering', 'Add an activity')] %}
+    <h3>{{ title }}</h3>
+    {% for e in det.rows[section] + [{}] %}{% set n = section ~ '_' ~ loop.index0 ~ '_' %}
+    <details class="cpjob"><summary><b>{{ e.name or e.title or add }}</b></summary><div class="jobrow">
+      {% for k in PF.ROWS[section] %}{% if k == 'bullets' %}<label class="wide">What you did, one point per line <textarea name="{{ n }}bullets" rows="3">{{ e.bullets or '' }}</textarea></label>
+      {% else %}<label>{{ names[k] }} <input name="{{ n }}{{ k }}" value="{{ e[k] or '' }}"></label>{% endif %}{% endfor %}
+    </div></details>
+    {% endfor %}{% endfor %}
+    <label>Tone and motivation for cover letters <textarea name="cover_base" rows="4" maxlength="8000">{{ cover_base }}</textarea></label>
+    <div><button class="btn primary" data-loading="Saving and ranking your jobs…">Save</button></div>
+  </form>
+</section>
+
 <section class="card" id="resume-settings">
   <h2>How your documents are written</h2>
   {% if settings_note %}<p class="{{ 'ok' if settings_ok else 'err' }}">{{ settings_note }}</p>{% endif %}
@@ -44,9 +104,31 @@
       <label>Start <input name="start{{ i }}" value="{{ e.from or '' }}" placeholder="MM/YYYY" inputmode="numeric"></label>
       <label>End <input name="end{{ i }}" value="{{ e.to or '' }}" placeholder="MM/YYYY" inputmode="numeric"></label>
       <label class="check"><input type="checkbox" name="now{{ i }}" value="1" {{ 'checked' if e.now }}> I work here now</label>
+      <label class="wide">What you did, one point per line <textarea name="did{{ i }}" rows="3" maxlength="8000">{{ (e.bullets or []) | join('\n') }}</textarea></label>
     </fieldset>
     {% endfor %}
     <div><button class="btn primary">Save jobs</button></div>
+  </form>
+</section>
+
+<section class="card" id="education">
+  <h2>Your education</h2>
+  <p class="muted sm">School, college, university, apprenticeship or training. Leave this empty if you have none to list.</p>
+  {% if school_note %}<p class="{{ 'ok' if school_ok else 'err' }}">{{ school_note }}</p>{% endif %}
+  <form method="post" action="/p/{{ p.id }}/education" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for e in schools + [{}] %}{% set i = loop.index0 %}
+    <fieldset class="jobrow school"><legend>{{ e.school or 'Add a school' }}</legend>
+      <label>School <input name="school{{ i }}" value="{{ e.school or '' }}"></label>
+      <label>Degree, diploma or certificate <input name="credential{{ i }}" value="{{ e.credential or '' }}"></label>
+      <label>Program or major <input name="program{{ i }}" value="{{ e.program or '' }}"></label>
+      <label>Location <input name="city{{ i }}" value="{{ e.city or '' }}"></label>
+      <label>GPA <input name="gpa{{ i }}" value="{{ e.gpa or '' }}"></label>
+      <label>Start <input name="start{{ i }}" value="{{ e.from or '' }}" placeholder="MM/YYYY" inputmode="numeric"></label>
+      <label>End or expected end <input name="end{{ i }}" value="{{ e.to or '' }}" placeholder="MM/YYYY" inputmode="numeric"></label>
+    </fieldset>
+    {% endfor %}
+    <div><button class="btn primary">Save education</button></div>
   </form>
 </section>
 
@@ -81,19 +163,4 @@
   {% endfor %}
 </section>
 
-<section class="card">
-  <h1>{{ p.name }} <span class="tag soft">{{ p.id }}</span></h1>
-  {% if created %}<p class="ok">Profile created. Fill in master_resume.yaml. It is the only source of facts for your resumes and cover letters.</p>{% endif %}
-  {% if error %}<p class="err">{{ error }}</p>{% endif %}
-  <form method="post" action="/p/{{ p.id }}/profile" class="stack">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>profile.yaml <span class="muted">(preferences, filters, notifications)</span>
-      <textarea name="profile_yaml" rows="18" spellcheck="false" class="code">{{ profile_yaml }}</textarea></label>
-    <label>master_resume.yaml <span class="muted">(your real experience; never invented)</span>
-      <textarea name="master_yaml" rows="26" spellcheck="false" class="code">{{ master_yaml }}</textarea></label>
-    <label>cover_letter_base.md <span class="muted">(tone and motivations only)</span>
-      <textarea name="cover_base" rows="6">{{ cover_base }}</textarea></label>
-    <div><button class="btn primary">Save and rescore</button></div>
-  </form>
-</section>
 {% endblock %}
