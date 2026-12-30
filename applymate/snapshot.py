@@ -25,7 +25,7 @@ WEB = Path(__file__).parent / "web"
 def export_snapshots(settings: Settings, db: DB, profile_ids: list[str] | None = None,
                      force: bool = False) -> list[Path]:
     env = Environment(loader=FileSystemLoader(str(WEB / "templates")), autoescape=select_autoescape(["html"]))
-    env.filters["money"] = lambda j: j.get("pay_text") or format_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_period"))
+    env.filters["money"] = lambda j: j.get("pay_text") or format_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_period"), j.get("pay_currency"))
     env.filters["fromjson"] = lambda v: json.loads(v) if isinstance(v, str) and v else (v or [])
     tpl = env.get_template("snapshot.html")
     css = (WEB / "static" / "app.css").read_text(encoding="utf-8")

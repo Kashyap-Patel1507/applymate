@@ -311,6 +311,8 @@ def resume_terms(master: dict) -> list[str]:
             out.extend(v or [])
     elif isinstance(skills, list):
         out.extend(skills)
+    for v in (master.get("confirmed_skills") or {}).values():      # real, but listed only when a posting asks
+        out.extend(v or [])
     for lc in master.get("licences_certifications") or []:
         out.append(lc.get("name") if isinstance(lc, dict) else str(lc))
     for e in master.get("experience") or []:

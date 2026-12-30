@@ -40,6 +40,11 @@ def test_job_type(title, hint, body, expected):
     ("New Grad Analyst", "new-grad", None, "entry"),
     ("Account Manager", "full-time", 2, "junior"),
     ("DevOps Architect", "full-time", None, "intermediate"),
+    ("Superviseur(e) de production", "full-time", None, "manager"),
+    ("Directeur adjoint de magasin", "full-time", None, "manager"),
+    ("Directrice, Finances", "full-time", None, "director+"),
+    ("Section Chief, Stress", "full-time", None, "manager"),
+    ("HR Business Partner", "full-time", None, "junior"),
 ])
 def test_seniority(title, jt, yoe, expected):
     assert classify_seniority(title, jt, yoe, None) == expected
@@ -54,7 +59,20 @@ def test_seniority(title, jt, yoe, expected):
     ("Early Childhood Educator", "RECE in good standing", "education-childcare"),
     ("Policy Analyst", "Ontario Public Service ministry", "government-public-service"),
     ("Pharmacy Assistant", "dispensing prescriptions", "allied-health-pharmacy"),
-    ("Mechanical Engineer", "SolidWorks, GD&T, P.Eng", "engineering"),
+    ("Mechanical Engineer", "SolidWorks, GD&T, P.Eng", "mechanical-engineering"),
+    ("Ingénieur(e) mécanique", "", "mechanical-engineering"),
+    ("Ingénieur système", "", "general-engineering"),
+    ("Banking Advisor", "", "banking"),
+    ("Personal Banking Associate", "", "banking"),
+    ("Automotive Finance Internship", "", "finance-accounting"),
+    ("Investment Banking Analyst", "", "investments-capital-markets"),
+    ("Commercial Underwriter", "", "insurance"),
+    ("Automotive Service Technician", "310S", "automotive"),
+    ("Heavy Duty Mechanic", "", "automotive"),
+    ("Aircraft Maintenance Engineer", "", "aerospace-aviation"),
+    ("Nuclear Medicine Technologist", "", "allied-health-pharmacy"),
+    ("Food & Consumables Team Associate", "", "retail"),
+    ("Senior Software Engineer", "python", "software"),
     ("Payroll Administrator", "general ledger", "finance-accounting"),
     ("Mystery role", "", "other"),
 ])
@@ -107,19 +125,19 @@ def test_pay_and_yoe():
     ("Remote - Canada", None, None, "Canada", True),
     ("Windsor, Ontario", "Windsor", "ON", "Canada", False),
     ("Windsor", None, None, None, False),            # ambiguous without province
-    ("Seattle, WA", None, None, "United States", False),
+    ("Seattle, WA", "Seattle", "WA", "United States", False),
     ("Montréal, Québec", "Montreal", "QC", "Canada", False),
     ("Hybrid - Vancouver, BC", "Vancouver", "BC", "Canada", False),
     # "CA" = California
-    ("San Jose, CA, US", None, None, "United States", False),
-    ("Dana Point, CA, United States", None, None, "United States", False),
-    ("New York City, NY; San Francisco, CA", None, None, "United States", False),
-    ("US, CA, Santa Clara", None, None, "United States", False),
-    ("Ontario, CA, US", None, None, "United States", False),
-    ("Richmond, CA, United States", None, None, "United States", False),
+    ("San Jose, CA, US", "San Jose", "CA", "United States", False),
+    ("Dana Point, CA, United States", "Dana Point", "CA", "United States", False),
+    ("New York City, NY; San Francisco, CA", "San Francisco", "CA", "United States", False),
+    ("US, CA, Santa Clara", "Santa Clara", "CA", "United States", False),
+    ("Ontario, CA, US", "Ontario", "CA", "United States", False),
+    ("Richmond, CA, United States", "Richmond", "CA", "United States", False),
     # "CA" = Canada
     ("Toronto, ON, CA", "Toronto", "ON", "Canada", False),
-    ("CA, Ontario, Brockville", None, "ON", "Canada", False),
+    ("CA, Ontario, Brockville", "Brockville", "ON", "Canada", False),
     ("CA-Quebec-Mirabel", "Mirabel", "QC", "Canada", False),
     ("Vancouver, CA / New York, US", "Vancouver", "BC", "Canada", False),
     ("San Francisco, CA; Toronto, Canada", "Toronto", "ON", "Canada", False),
@@ -166,4 +184,17 @@ def test_student_jobs_are_told_apart(title, hint, body, expected):
     ("3 à 5 années d’expérience en développement", 3), ("Founded ten years ago", None),
 ])
 def test_years_wordings(text, years):
+    assert years_of_experience(text) == years
+
+
+@pytest.mark.parametrize("text,years", [
+    ("- 5+ years of data or platform engineering", 5), ("- 7-10 years of relevant cybersecurity, technology risk, or program delivery", 7),
+    ("Minimum 3 years working in a DevOps-related role, and minimum 2 years of programming", 3),
+    ("12+ years in IT with 5+ years in cloud architecture", 12), ("Typically 7 years of legal practice", 7),
+    ("With more than 70 years of business and technical expertise", None), ("For over 15 years in Canada we have grown", None),
+    ("completed within the past 2 years or expected within 6 months", None), ("Completion of 1 year Food Service Worker program", None),
+    ("Duration: 1 year", None), ("a 4 year degree", None),
+])
+def test_years_asked_for_without_the_word_experience(text, years):
+    from applymate.classify import years_of_experience
     assert years_of_experience(text) == years

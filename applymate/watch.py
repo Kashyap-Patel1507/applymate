@@ -57,7 +57,8 @@ def interval_minutes(settings: Settings, source: str) -> float:
 
 def scan_once(settings: Settings, db: DB, http: HttpClient, source: str) -> dict:
     from .notify import notify_after_run
-    rr = run_fetch(settings, db, http, source=source)
+    # a pass cut short by a pause carries on with the boards it didn't reach, without reading the others again
+    rr = run_fetch(settings, db, http, source=source, fresh_minutes=interval_minutes(settings, source) * 0.8)
     with _NOTIFY_LOCK:                                   # two loops must not send the same alert
         notify_after_run(settings, db, rr)
     return rr.totals()
@@ -75,7 +76,7 @@ def _loop(settings, db, http, source, stop) -> None:
             log.exception("scan failed: %s", source)
             click.echo(f"[{time.strftime('%H:%M:%S')}] {source}: scan failed (see logs), will retry")
         wait = interval_minutes(settings, source) * 60 - (time.monotonic() - started)
-        pause = max((http.cooling(d) for d in PROVIDERS.get(source, ())), default=0.0) if http else 0.0
+        pause = min((x for x in map(http.next_ready, PROVIDERS.get(source, ())) if x), default=0.0) if http else 0.0
         if pause:                                        # cut short: carry on as soon as the provider allows it
             click.echo(f"[{time.strftime('%H:%M:%S')}] {source}: asked to slow down, continuing in {pause / 60:.0f} min")
             wait = pause + 5

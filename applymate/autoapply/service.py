@@ -131,7 +131,7 @@ class Service:
         elif cmd == "continue" and state in ("paused", "help"):
             room.order = "continue"
         elif state == "asking" and room.questions and not cmd:
-            self._answer(pid, room, text)
+            self._answer(pid, job_id, room, text)
         elif cmd == "continue":
             room.tell({"review": "Press Submit when you're happy with it.", "asking": "I need an answer to the question first.",
                        "login": "I carry on as soon as you're signed in."}.get(state, "I'm already working on it."))
@@ -139,7 +139,7 @@ class Service:
             room.tell("I understand: stop, continue, submit and end. To change an answer, press Pause, change it in Chrome, then press Continue.")
         return True
 
-    def _answer(self, pid: str, room: Room, text: str) -> None:
+    def _answer(self, pid: str, job_id: int, room: Room, text: str) -> None:
         q = room.questions[0]
         v = answers.pick(q["options"], text) if q["options"] else text
         if not v:
@@ -150,7 +150,8 @@ class Service:
             return
         p = load_profile(self.settings, pid)
         data = answers.load(p)
-        data["extra"] = [e for e in data["extra"] if e["q"] != q["q"]] + [{"q": q["q"], "a": v}]
+        land = (self.db.one("SELECT country FROM jobs WHERE id=?", (job_id,)) or {}).get("country")
+        answers.remember(data, q["q"], v, land)
         data["pending"] = [x for x in data["pending"] if x["q"] != q["q"]]
         answers.save(p, data)
         room.questions = room.questions[1:]

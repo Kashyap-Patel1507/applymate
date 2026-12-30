@@ -28,7 +28,7 @@ from . import kit, llm
 from .ats_check import ParseReport, check_pdf
 from .cover import job_label, role_focus, rule_cover_letter, salutation, title_with_label
 from .honesty import COMMON_WORDS, Facts, unsupported
-from .render import html_to_pdf, page_count, render_html
+from .render import html_to_pdf, last_page_fill, page_count, render_html
 from .resume_model import (HEADINGS, ResumeDoc, Target, all_dates, build_resume, contact_line,
                            drop_lowest, page_limit_for, relevance, to_sections)
 
@@ -108,12 +108,43 @@ KIT_FILES = {
 
 
 # ----------------------------------------------------------------------------- rendering
-def render_resume(settings: Settings, doc: ResumeDoc, t: Target) -> tuple[bytes, float, float]:
+def _fit_centered(doc: ResumeDoc, t: Target, draw, rules: dict | None) -> tuple[bytes, float, float]:
+    """Exactly one or two pages: the four best projects first, then more content while the last page is short."""
+    proj = doc.items.get("projects") or []
+    spare = sorted(proj, key=lambda it: -it.score)[4:]
+    doc.items["projects"] = [it for it in proj if it not in spare]
+    if t.page_limit == 1:
+        for it in doc.items.get("experience", []) + doc.items["projects"]:
+            it.bullets = sorted(it.bullets, key=lambda b: -b.score)[:3]
+    sizes = [(11.0, 0.75), (11.0, 0.6), (10.5, 0.6), (10.5, 0.5), (10.0, 0.5)]
+
+    def fit():
+        for font, margin in sizes[:-1] if t.page_limit > 1 else sizes[2:]:
+            pdf = draw(font, margin)
+            if page_count(pdf) <= t.page_limit:
+                return pdf, font, margin
+        font, margin = sizes[-1]
+        for _ in range(80):
+            pdf = draw(font, margin)
+            if page_count(pdf) <= t.page_limit or not drop_lowest(doc, t.page_limit):
+                break
+        return pdf, font, margin
+    out = fit()
+    while t.page_limit > 1 and spare and (page_count(out[0]) < 2 or last_page_fill(out[0]) < 0.75):
+        doc.items["projects"].append(spare.pop(0))
+        kit.order_projects(doc, rules)
+        out = fit()
+    return out
+
+
+def render_resume(settings: Settings, doc: ResumeDoc, t: Target, rules: dict | None = None) -> tuple[bytes, float, float]:
     """Render and fit to the page limit: try 11pt/0.75in, then 10.5pt/0.5in (never smaller),
     then drop lowest-relevance bullets until it fits. Returns (pdf, font size, margin)."""
     def draw(font: float = 10.5, margin: float = 0.5) -> bytes:
-        return html_to_pdf(render_html(settings.templates_dir, "resume.html", resume_ctx(doc, t, font, margin)))
+        return html_to_pdf(render_html(settings.templates_dir, "resume.html", resume_ctx(doc, t, font, margin, settings.templates_dir / "fonts")))
 
+    if doc.style == "centered":
+        return _fit_centered(doc, t, draw, rules)
     for font, margin in [(11.0, 0.75), (10.5, 0.6), (10.5, 0.5)]:
         pdf = draw(font, margin)
         if page_count(pdf) <= t.page_limit:
@@ -146,10 +177,29 @@ def render_resume(settings: Settings, doc: ResumeDoc, t: Target) -> tuple[bytes,
     return pdf, 10.5, 0.5
 
 
-def resume_ctx(doc: ResumeDoc, t: Target, font: float, margin: float) -> dict:
-    return {"contact": doc.contact, "headline": doc.headline, "contact_line": contact_line(doc.contact,
-            include_portfolio=True),
+def resume_ctx(doc: ResumeDoc, t: Target, font: float, margin: float, fonts: Path | None = None) -> dict:
+    return {"contact": doc.contact, "headline": doc.headline, "contact_line": contact_text(doc),
+            "centered": doc.style == "centered", "fonts": fonts.resolve().as_uri() if fonts else "",
             "sections": to_sections(doc), "target": t, "font_pt": font, "margin": margin}
+
+
+def contact_text(doc: ResumeDoc) -> str:
+    """The contact line; in the centered style two lines: place, phone and email, then the links."""
+    if doc.style != "centered":
+        return contact_line(doc.contact)
+    c = doc.contact
+    place = ", ".join(str(c[k]) for k in ("city", "province", "country") if c.get(k))
+    links = [c.get("linkedin"), c.get("github"), c.get("portfolio") and re.sub(r"^(?!https?://)", "https://", c["portfolio"])]
+    return "\n".join(" | ".join(x for x in row if x) for row in ([place, c.get("phone"), c.get("email")], links) if any(row))
+
+
+def starts_too_early(t: Target, rules: dict | None) -> str | None:
+    """Why no documents are made, when the job starts before the person's earliest month."""
+    first, start = str((rules or {}).get("earliest_start") or "")[:7], str(t.term_start or "")[:7]
+    if not (re.fullmatch(r"\d{4}-\d\d", first) and re.fullmatch(r"\d{4}-\d\d", start) and start < first):
+        return None
+    say = lambda s: date(int(s[:4]), int(s[5:]), 1).strftime("%B %Y")
+    return f"This job starts in {say(start)}, before your earliest start of {say(first)}, so no resume was built. You can change that month on your Profile page."
 
 
 def re_line(t: Target) -> str:
@@ -240,7 +290,10 @@ def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force:
     if existing and not force and all(paths[k].exists() for k in ("resume", "cover", "form_json")):
         mark_saved_if_new(db, profile.id, job_id)
         return {**existing, "reused": True}
-    master = kit.apply_rules(profile.master_resume(), profile.get("resume_rules"))
+    rules = profile.get("resume_rules")
+    if early := starts_too_early(t, rules):
+        raise TailorError(early)
+    master = kit.apply_rules(profile.master_resume(), rules)
     contact = master.get("contact") or {}
     if not contact.get("name") or not contact.get("email"):
         raise TailorError("Add your name and email under Resume details on your Profile page")
@@ -270,17 +323,24 @@ def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force:
         tp.layout = t.layout = doc.layout
         if plan:
             kit.use_plan(doc, plan)
+        kit.use_style(doc, master, rules, plan, t.keywords, pages)
         kit.add_proven(doc, t.keywords, facts)
         base = copy.deepcopy(doc)
-        pdf, font, margin = render_resume(settings, doc, tp)
+        pdf, font, margin = render_resume(settings, doc, tp, rules)
         rep = _check_resume(doc, tp, pdf)
         want = [m for m in rep.missing if facts.has(m)]
         if not plan and rep.coverage < min_cov and want and boost_with_real_content(base, master, tp, want):
-            pdf2, f2, m2 = render_resume(settings, base, tp)
+            pdf2, f2, m2 = render_resume(settings, base, tp, rules)
             rep2 = _check_resume(base, tp, pdf2)
             if rep2.coverage > rep.coverage and rep2.ok:
                 doc, pdf, font, margin, rep = base, pdf2, f2, m2, rep2
         made[pages] = (doc, tp, pdf, font, margin, rep)
+    if words := (plan or {}).get("keywords"):          # score against everything the posting names, not only the tools
+        said = {norm(k.term) for k in t.keywords}
+        every = t.keywords + [Keyword(w, 1.0, ["posting"], 1, False) for w in words if norm(w) not in said]
+        for v in made.values():
+            v[5].coverage, v[5].matched, v[5].missing = coverage(every, v[5].text)
+        before_pct = coverage(every, facts.text)[0]
     doc, _, resume_pdf, _, _, rep = made[1]
     if made[2][5].pages != 2:
         del made[2]
@@ -310,7 +370,7 @@ def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force:
 
     # ---- final honesty audit of the finished PDFs -------------------------------------------
     jk = [k.term for k in t.keywords]
-    known = [*all_dates(master), *HEADINGS.values(), "Clinical Experience", t.title, t.company]
+    known = [*all_dates(master), *HEADINGS.values(), "Clinical Experience", "Work Experience", t.title, t.company]
     audit = sorted({x for v in made.values() for x in unsupported(v[5].text, facts, jk, exempt=known)})
     recipient, sal = salutation(t)
     # sentences that describe the employer in the posting's own words were checked one by one
@@ -331,8 +391,8 @@ def tailor_job(settings: Settings, db: DB, profile: Profile, job_id: int, force:
         if pages in made:
             d, _, pdf, font, margin, _ = made[pages]
             files[key] = pdf
-            files[f"{key}_docx"] = kit.resume_docx(name, contact_line(d.contact), to_sections(d), font, margin,
-                                                   headline=d.headline)
+            files[f"{key}_docx"] = kit.resume_docx(name, contact_text(d), to_sections(d), font, margin,
+                                                   headline=d.headline, centered=d.style == "centered")
     if kit.wants_one_file(t.jd_md):
         files["combined"] = kit.join_pdfs(cover_pdf, resume_pdf)
     missing_in_master = [m for m in rep.missing if facts.has(m)]
@@ -390,7 +450,7 @@ def _check_resume(doc: ResumeDoc, t: Target, pdf: bytes) -> ParseReport:
     rep = check_pdf(pdf, must_contain=[c.get("name", ""), c.get("email", ""), c.get("linkedin", "")], ordered=headings,
                     page_limit=t.page_limit, keywords=t.keywords)
     lines = [x for s in sections for e in s.get("entries") or [] for x in
-             ([e] if isinstance(e, str) else [e["line"], e["sub"], *e["bullets"]]) if x]
+             ([e] if isinstance(e, str) else [e["line"], e["sub"], e.get("right"), e.get("sub_right"), e.get("note"), *e["bullets"]]) if x]
     rep.problems += [p for p in kit.page_problems(pdf, headings, lines, t.page_limit) if "instead of" not in p or rep.pages > t.page_limit]
     rep.ok = not rep.problems
     return rep

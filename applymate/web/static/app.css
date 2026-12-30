@@ -376,3 +376,6 @@ body.live { height:100vh; margin:0; display:flex; flex-direction:column; overflo
 .skillrow { display:grid; grid-template-columns:minmax(120px,1fr) 3fr; gap:10px; }
 .jobrow .wide { grid-column:1 / -1; }
 .jobrow legend { font-weight:650; padding:0 6px; }
+
+/* fields of work, grouped by industry */
+.fgroup { margin:10px 0 0; width:100%; } .fgroup > div { display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:5px; }

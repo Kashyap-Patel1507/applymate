@@ -35,6 +35,7 @@ DONE = re.compile(r"thank(s| you) (so much )?for (applying|your (application|int
                   r"(successfully )?(submitted|received|sent)|we(['’]ve| have) received your application|successfully (applied|submitted)", re.I)
 SUBMIT = re.compile(r"^\s*(submit( (my |your )?application)?|send application|submit and apply)\s*$", re.I)
 NAME = re.compile(r"\b(first|given|last|family|full|legal|your) name\b|^name$|pr[ée]nom|^nom\b")
+APPLY = re.compile(r"^\s*apply\s*$", re.I)
 NEXT = re.compile(r"^\s*(next|continue|save and continue|save & continue|next step)\s*$", re.I)
 CHALLENGE = ("iframe[src*='recaptcha'][src*='bframe'], iframe[src*='hcaptcha'][src*='challenge'], iframe[title*='challenge'],"
              " iframe[src*='challenges.cloudflare.com']")
@@ -97,6 +98,7 @@ def form_url(source: str, board: str, external_id: str, apply_url: str) -> str:
 # ------------------------------------------------------------------ deciding the answers
 def decide(task: Task, qs: list[dict], data: dict) -> tuple[dict[str, list[str]], list[dict]]:
     """({question id: values}, [required questions with no answer])."""
+    data = A.for_country(data, task.job.get("country"))
     a, out, ask = data["answers"], {}, []
     fix, settled, notes = history.check(task.master.get("experience") or [], qs, A._plain, task.texts)
     out.update(fix)
@@ -302,16 +304,50 @@ def scan(fr) -> list[dict]:
     qs = [q for q in fr.evaluate(SCAN)]
     for q in qs:
         if q["kind"] in ("combo", "menu") and not q["value"]:
-            q["options"] = combo_options(fr, q["id"])
+            q["options"] = combo_options(fr, q)
     return qs
 
 
-def combo_options(fr, qid: str) -> list[str]:
-    box = fr.locator(f'[data-am="{qid}"]')
+OPTIONS = "[role=option]:visible"
+
+
+def left_open(fr, q: dict) -> list[str]:
+    """Close the list of an earlier question. Returns its choices if the site keeps showing them. Notes that `q` is opened next."""
+    opts = fr.locator(OPTIONS)
+    if opts.count():
+        fr.page.keyboard.press("Escape")
+        for _ in range(6):
+            fr.page.wait_for_timeout(250)
+            if not opts.count():
+                break
+    mine = fr.evaluate("k => { const was = window.__amList; window.__amList = k; return was === k; }", key(q))
+    return [] if mine else opts.all_inner_texts()
+
+
+def its_options(fr, box, old: list[str]):
+    """The choices of this question's own list, or None while only an earlier question's list is showing."""
+    ids = box.evaluate("e => ((e.getAttribute('aria-controls') || '') + ' ' + (e.getAttribute('aria-owns') || '')).split(/\\s+/).filter(Boolean)",
+                       timeout=2000)
+    for i in ids:
+        mine = fr.locator(f"[id={json.dumps(i)}]").locator(OPTIONS)
+        if mine.count():
+            return mine
+    every = fr.locator(OPTIONS)
+    return None if old and every.all_inner_texts() == old else every
+
+
+def combo_options(fr, q: dict) -> list[str]:
+    box = fr.locator(f'[data-am="{q["id"]}"]')
     try:
+        old = left_open(fr, q)
         box.click(timeout=3000)
-        fr.page.wait_for_timeout(250)
-        got = [t.strip() for t in fr.locator("[role=option]:visible").all_inner_texts() if t.strip()]
+        got: list[str] = []
+        for _ in range(8):                          # slow sites draw the list late: wait until it is there and stays the same
+            fr.page.wait_for_timeout(250)
+            opts, was = its_options(fr, box, old), got
+            got = [t.strip() for t in opts.all_inner_texts() if t.strip()] if opts else []
+            if got and got == was:
+                break
         fr.page.keyboard.press("Escape")
         return got if len(got) <= 80 else []
     except Exception:
@@ -319,7 +355,7 @@ def combo_options(fr, qid: str) -> list[str]:
 
 
 def button(fr, rx: re.Pattern):
-    for b in fr.locator("button:visible, input[type=submit]:visible, a[role=button]:visible").all():
+    for b in fr.locator("button:visible, input[type=submit]:visible, input[type=button]:visible, [role=button]:visible").all():
         try:
             if rx.match((b.inner_text(timeout=500) or b.get_attribute("value") or "").strip()) and b.is_enabled() and \
                     not b.evaluate(SIDE):
@@ -327,6 +363,11 @@ def button(fr, rx: re.Pattern):
         except Exception:
             continue
     return None
+
+
+def send_button(fr):
+    """The button that sends the application. Some sites call it just "Apply": that counts only on the form itself, on its last page."""
+    return button(fr, SUBMIT) or (button(fr, APPLY) if looks_like_form(fr.evaluate(SCAN)) and not button(fr, NEXT) else None)
 
 
 def choose(fr, one, value: str) -> None:
@@ -372,11 +413,12 @@ def fill(fr, q: dict, values: list[str]) -> None:
     elif kind == "select":
         choose(fr, one, values[0])
     elif kind == "menu":
+        old = left_open(fr, q)
         one.click(timeout=4000)
-        opts = fr.locator("[role=option]:visible")
         for _ in range(12):
             fr.page.wait_for_timeout(250)
-            texts = [t.strip() for t in opts.all_inner_texts()]
+            opts = its_options(fr, one, old)
+            texts = [t.strip() for t in opts.all_inner_texts()] if opts else []
             hit = values[0] if values[0] in texts else A.pick(texts, values[0])
             if hit:
                 opts.nth(texts.index(hit)).click(timeout=3000)
@@ -384,12 +426,13 @@ def fill(fr, q: dict, values: list[str]) -> None:
         fr.page.keyboard.press("Escape")
         raise ValueError("no matching choice")
     elif kind == "combo":
+        old = left_open(fr, q)
         one.click(timeout=4000)
         one.press_sequentially(values[0][:60] if q["options"] else values[0].split(",")[0], delay=25)
-        opts = fr.locator("[role=option]:visible")
         for _ in range(16):
             fr.page.wait_for_timeout(250)
-            texts = [t.strip() for t in opts.all_inner_texts()]
+            opts = its_options(fr, one, old)
+            texts = [t.strip() for t in opts.all_inner_texts()] if opts else []
             hit = values[0] if values[0] in texts else A.pick(texts, values[0]) or next(
                 (t for t in texts if not q["options"] and same_place(t, values[0])), None)
             if hit:
@@ -733,7 +776,7 @@ def ask_person(page, task: Task, unknown: list[dict], say, seconds: int, show: b
     """Put the questions on the answers page and wait there, with the form left open."""
     data = A.load(task.profile)
     for q in unknown:
-        A.ask_later(data, {**q, "label": asked_as(q)}, task.job["company"])
+        A.ask_later(data, {**q, "label": asked_as(q)}, task.job["company"], task.job.get("country"))
     A.save(task.profile, data)
     labels = {asked_as(q) for q in unknown}
     note = f"{len(unknown)} question{'s' if len(unknown) > 1 else ''} your profile doesn't answer yet: " + \
@@ -1112,7 +1155,7 @@ def _run(page, task: Task, url: str, say, wait: int, login_wait: int, show: bool
         for q in empty():
             help_with(page, fr, task, q, say, login_wait, show)
         note_seen(task, fr.evaluate(SCAN))
-        send = button(fr, SUBMIT)
+        send = send_button(fr)
         if send:                                    # the last check before anything is sent
             lacks = [w for w, ok in (("your resume", task.attached), ("your name", task.has_name), ("your email", task.has_email)) if not ok]
             if lacks:
@@ -1122,7 +1165,7 @@ def _run(page, task: Task, url: str, say, wait: int, login_wait: int, show: bool
             review(page, task, say, before)
             if said_done(page) and not before:
                 return "submitted", "You sent it yourself and the employer's site confirmed it."
-            send = button(frame_of(page), SUBMIT)
+            send = send_button(frame_of(page))
             if not send:
                 raise Stop("needs_you", "The Submit button is gone.")
             say("submitting", "Sending the application")
@@ -1131,7 +1174,7 @@ def _run(page, task: Task, url: str, say, wait: int, login_wait: int, show: bool
             if wait_done(page, wait, say, before):
                 return "submitted", "The employer's site confirmed it."
             err = errors_on(frame_of(page))
-            if err and button(frame_of(page), SUBMIT):
+            if err and send_button(frame_of(page)):
                 task.submitted = False              # refused, and the form is still there: it may be sent again after a new review
                 raise Stop("needs_you", f"The site didn't accept the form: {err}")
             return "unconfirmed", "It was sent, but the site showed no confirmation. Check your email before applying again."

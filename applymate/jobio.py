@@ -64,7 +64,7 @@ def export_rows(rows: list[dict]) -> str:
                     r.get("title"), r.get("city"), r.get("province"), r.get("work_mode"),
                     r.get("job_type"), r.get("seniority"), r.get("field"), r.get("term_start"),
                     r.get("term_length_months"),
-                    format_pay(r.get("pay_min"), r.get("pay_max"), r.get("pay_period")),
+                    format_pay(r.get("pay_min"), r.get("pay_max"), r.get("pay_period"), r.get("pay_currency")),
                     r.get("posted_at"), r.get("deadline"), r.get("grad_eligibility"),
                     r.get("flagged"), r.get("apply_url")])
     return buf.getvalue()

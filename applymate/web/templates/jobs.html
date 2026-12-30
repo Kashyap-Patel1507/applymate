@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import job_card %}
+{% from "_macros.html" import job_card, field_options, country_select, currency_select %}
 {% set active = 'jobs' %}
 {% block title %}Jobs · {{ p.name }}{% endblock %}
 {% block body %}
@@ -15,7 +15,7 @@
   Add more skills or past roles on your <a href="/p/{{ p.id }}/profile">Profile</a> page to sharpen them.</div>{% endif %}
 
 <p class="tabhelp muted">{{ {'matches': 'Open jobs that fit your profile, best match first.', 'liked': 'Jobs you tapped ♥ on.', 'applied': 'Jobs you applied to that are still open. The Tracker has all of them.',
-  'all': "Every open job ApplyMate has found in Canada, including ones that don't fit your profile. Those say why.",
+  'all': "Every open job ApplyMate has found, including ones that don't fit your profile. Those say why.",
   'flagged': "Jobs in your area of work that ask for something your profile doesn't show, such as a licence or security clearance. Each says what, so you can check before applying.",
   'hidden': 'Jobs you marked as not interested.'}[tab] }}</p>
 
@@ -23,17 +23,19 @@
   <input type="hidden" name="tab" value="{{ tab }}">
   <div class="fb-search">
     <input name="keywords" placeholder="Search title, skill or company" value="{{ params.keywords }}" aria-label="Title or keyword">
-    <input name="location" placeholder="City, province, Canada or remote" value="{{ params.location }}" aria-label="Location">
+    <input name="location" placeholder="City, state, country or remote" value="{{ params.location }}" aria-label="Location">
     <button class="btn dark">Search</button>
   </div>
   <div class="fb-chips">
+    {{ country_select(params) }}
     <select name="posted_within_days" aria-label="Date posted" class="{{ 'set' if params.posted_within_days }}"><option value="">Date posted</option>
       {% for d, l in [(1,'Past 24 hours'),(3,'Past 3 days'),(7,'Past week'),(30,'Past month')] %}<option value="{{ d }}" {{ 'selected' if params.posted_within_days == d }}>{{ l }}</option>{% endfor %}</select>
     <select name="seniority" aria-label="Experience level" class="{{ 'set' if params.seniority }}"><option value="">Experience level</option>{% for s in SENIORITIES %}<option value="{{ s }}" {{ 'selected' if params.seniority == s }}>{{ s | nice }}</option>{% endfor %}</select>
     <select name="job_type" aria-label="Job type" class="{{ 'set' if params.job_type }}"><option value="">Job type</option>{% for t in JOB_TYPES %}<option value="{{ t }}" {{ 'selected' if params.job_type == t }}>{{ t | nice }}</option>{% endfor %}</select>
     <select name="work_mode" aria-label="Work mode" class="{{ 'set' if params.work_mode }}"><option value="">Remote / on-site</option>{% for w in ['remote','hybrid','on-site'] %}<option value="{{ w }}" {{ 'selected' if params.work_mode == w }}>{{ w | nice }}</option>{% endfor %}</select>
-    <select name="field" aria-label="Field" class="{{ 'set' if params.field }}"><option value="">Industry</option>{% for iid, ind in INDUSTRIES.items() %}<option value="{{ iid }}" {{ 'selected' if params.field == iid }}>{{ ind[0] }}</option>{% endfor %}</select>
-    <input name="min_pay" type="number" step="0.01" min="0" placeholder="Min pay" value="{{ params.min_pay or '' }}" aria-label="Minimum pay (20 = $/hr, 60000 = $/yr)" title="20 = $/hr · 60000 = $/yr" class="{{ 'set' if params.min_pay }}">
+    <select name="field" aria-label="Field" class="{{ 'set' if params.field }}"><option value="">Industry</option>{{ field_options(params.field) }}</select>
+    <input name="min_pay" type="number" step="0.01" min="0" placeholder="Min pay" value="{{ params.min_pay or '' }}" aria-label="Minimum pay (20 = $/hr, 60000 = $/yr)" title="20 = per hour · 60000 = per year" class="{{ 'set' if params.min_pay }}">
+    {{ currency_select(params) }}
     <input name="min_score" type="number" min="0" max="100" placeholder="Min match %" value="{{ params.min_score if params.min_score is not none else '' }}" aria-label="Minimum match" class="{{ 'set' if params.min_score is not none }}">
     <select name="status" aria-label="Status" class="{{ 'set' if params.status }}"><option value="">Any status</option>{% for s in STATUSES %}<option value="{{ s }}" {{ 'selected' if params.status == s }}>{{ s | nice }}</option>{% endfor %}</select>
     <label class="chkchip {{ 'set' if q.get('hide_applied') }}"><input type="checkbox" name="hide_applied" value="1" {{ 'checked' if q.get('hide_applied') }}> Hide applied</label>
@@ -66,7 +68,7 @@
         {% elif tab == 'hidden' %}<b>No hidden jobs.</b>
         {% elif tab == 'matches' and not params.keywords and not params.location and counts.matches == 0 %}<b>No matches yet.</b><br>
           Your profile is still thin. Add skills and target titles on your <a href="/p/{{ p.id }}/profile">Profile</a>, or browse <a href="?tab=all">All jobs</a>.
-        {% else %}<b>No openings match.</b><br>Try “Canada” as the location, clear some filters, or check All jobs.{% endif %}
+        {% else %}<b>No openings match.</b><br>Try a country as the location, clear some filters, or check All jobs.{% endif %}
       </div>
       {% endfor %}
     </div>

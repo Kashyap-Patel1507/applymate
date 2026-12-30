@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import job_table %}
+{% from "_macros.html" import job_table, field_options, country_select, currency_select %}
 {% set active = 'search' %}
 {% block title %}Find Jobs · {{ p.name }}{% endblock %}
 {% block body %}
@@ -12,12 +12,14 @@
     <label>Job title / keywords <input name="keywords" value="{{ params.keywords }}"></label>
     <label>Skills (comma-separated) <input name="skills" value="{{ params.skills | join(', ') }}"></label>
     <label>Company <input name="company" value="{{ params.company }}"></label>
-    <label>Industry <select name="field"><option value="">(profile)</option>{% for iid, ind in INDUSTRIES.items() %}<option value="{{ iid }}" {{ 'selected' if params.field == iid }}>{{ ind[0] }}</option>{% endfor %}</select></label>
+    <label>Industry <select name="field"><option value="">(profile)</option>{{ field_options(params.field) }}</select></label>
     <label>Job type <select name="job_type"><option value="">(profile)</option>{% for t in JOB_TYPES %}<option value="{{ t }}" {{ 'selected' if params.job_type == t }}>{{ t | nice }}</option>{% endfor %}</select></label>
     <label>Seniority <select name="seniority"><option value="">(profile)</option>{% for s in SENIORITIES %}<option value="{{ s }}" {{ 'selected' if params.seniority == s }}>{{ s | nice }}</option>{% endfor %}</select></label>
-    <label>Location <input name="location" placeholder="Windsor, ON / remote" value="{{ params.location }}"></label>
+    <label>Country {{ country_select(params, '(profile)') }}</label>
+    <label>Location <input name="location" placeholder="City, state, country or remote" value="{{ params.location }}"></label>
     <label>Work mode <select name="work_mode"><option value="">(profile)</option>{% for w in ['remote','hybrid','on-site'] %}<option value="{{ w }}" {{ 'selected' if params.work_mode == w }}>{{ w | nice }}</option>{% endfor %}</select></label>
-    <label>Minimum pay <input name="min_pay" type="number" step="0.01" placeholder="20 = $/hr, 60000 = $/yr" value="{{ params.min_pay or '' }}"></label>
+    <label>Minimum pay <input name="min_pay" type="number" step="0.01" placeholder="20 per hour, 60000 per year" value="{{ params.min_pay or '' }}"></label>
+    <label>Currency of the pay {{ currency_select(params) }}</label>
     <label>Licence I have <input name="licence" placeholder="e.g. RN, G licence, Red Seal" value="{{ params.licence }}"></label>
     <label>Co-op/intern term <input name="term" placeholder="May 2027" value="{{ params.term }}"></label>
     <label>Term length (months) <input name="term_length" type="number" value="{{ params.term_length or '' }}"></label>

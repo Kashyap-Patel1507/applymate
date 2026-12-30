@@ -58,8 +58,11 @@ def test_workday_real_sample_with_canada_facet(settings, fields):  # captured fr
     c = ctx(settings, {"/jobs": jobs_route, "/job/": detail})
     a = get_adapter("workday")
     board = {"ats": "workday", "tenant": "ciena", "wd": 5, "site": "Careers"}
+    everywhere = list(a.fetch(c, CO, board))
+    c.countries, c.http.calls[:] = ["Canada"], []
     jobs = list(a.fetch(c, CO, board))
     assert jobs and all(j.country == "CA" for j in jobs)
+    assert everywhere[:len(jobs)] == jobs and len(everywhere) > len(jobs)            # Canada in full, then the newest elsewhere
     posted = [b for u, b in c.http.calls if b]
     assert posted[-1]["appliedFacets"] == {"Location_Country": ["a30a87ed25634629aa6c3958aa2b91ea"]}
     full = a.fetch_detail(c, jobs[0])

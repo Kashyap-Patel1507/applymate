@@ -13,6 +13,7 @@ def _page(title, city, region, country):
 
 
 def test_sitemap_fetch_keeps_canada_and_does_not_reopen_foreign_pages(settings, db):
+    settings.raw["fetch"]["countries"] = ["Canada"]
     settings.companies_path.write_text(yaml.safe_dump({"companies": [{"name": "Maple Bank", "key": "maple", "boards": [
         {"ats": "sitemap_jsonld", "sitemap_url": "https://jobs.maple.com/sitemap.xml", "link_pattern": "/job/"}]}]}))
     sm = ("<urlset><url><loc>https://jobs.maple.com/job/A1/Analyst</loc></url>"
@@ -27,9 +28,34 @@ def test_sitemap_fetch_keeps_canada_and_does_not_reopen_foreign_pages(settings, 
     again = [u for u, _ in http.calls if "/job/" in u][len(opened):]
     assert again == []                                     # neither page opened a second time
     assert db.one("SELECT status FROM jobs WHERE title='Analyst'")["status"] == "open"
+    settings.raw["fetch"]["countries"] = []                # every country: what was set aside comes in
+    run_fetch(settings, db, http)
+    assert db.one("SELECT city, country, status FROM jobs WHERE title='Engineer'") == {"city": "Bengaluru", "country": "India", "status": "open"}
 
 
-def test_recheck_locations_closes_california_jobs_for_good(settings, db):
+def test_a_big_site_is_read_over_several_passes(settings, db):
+    settings.raw["fetch"]["new_details_per_pass"] = 2
+    settings.companies_path.write_text(yaml.safe_dump({"companies": [{"name": "Maple Bank", "key": "maple", "boards": [
+        {"ats": "sitemap_jsonld", "sitemap_url": "https://jobs.maple.com/sitemap.xml", "link_pattern": "/job/"}]}]}))
+    sm = "<urlset>" + "".join(f"<url><loc>https://jobs.maple.com/job/A{i}/Analyst</loc></url>" for i in range(5)) + "</urlset>"
+    http = FakeHttp({"sitemap.xml": sm, **{f"/job/A{i}": _page(f"Analyst {i}", "Austin", "TX", "US") for i in range(5)}})
+    counts = []
+    for _ in range(3):
+        run_fetch(settings, db, http)
+        counts.append(db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"])
+    assert counts == [2, 4, 5]
+
+
+def test_only_the_newest_jobs_abroad_are_read_so_the_others_stay(settings, db, fields):
+    from test_matching import job_row
+    from applymate.store import close_missing
+    job_row(db, settings, fields, "Here", "SQL", "Toronto, ON")
+    job_row(db, settings, fields, "There", "SQL", "Austin, TX")
+    assert close_missing(db, "greenhouse:acme:acme", {"x"}, newest_abroad=True) == 1
+    assert {r["title"]: r["status"] for r in db.q("SELECT title, status FROM jobs")} == {"Here": "closed", "There": "open"}
+
+
+def test_recheck_locations_moves_california_jobs_to_the_right_country(settings, db):
     from applymate.pipeline import recheck_locations
     settings.companies_path.write_text(yaml.safe_dump({"companies": [{"name": "Maple Bank", "key": "maple", "boards": [
         {"ats": "sitemap_jsonld", "sitemap_url": "https://jobs.maple.com/sitemap.xml", "link_pattern": "/job/"}]}]}))
@@ -43,9 +69,8 @@ def test_recheck_locations_closes_california_jobs_for_good(settings, db):
     assert [j["title"] for j in recheck_locations(db, dry_run=True)] == ["Engineer"]
     assert status("Engineer") == "open"
     recheck_locations(db)
-    assert (status("Engineer"), status("Analyst")) == ("closed", "open")
-    run_fetch(settings, db, http)
-    assert (status("Engineer"), status("Analyst")) == ("closed", "open")
+    assert db.one("SELECT city, province, country, status FROM jobs WHERE title='Engineer'") == {
+        "city": "San Jose", "province": "CA", "country": "United States", "status": "open"}
 
 
 def test_boards_read_longest_ago_come_first(settings, db):

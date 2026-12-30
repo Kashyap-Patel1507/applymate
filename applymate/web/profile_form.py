@@ -4,12 +4,15 @@ from __future__ import annotations
 import re
 
 from ..matching import ELIGIBILITY_MAP
+from ..matching import pay_floor_currency
+from ..search import MONEY
+from ..world import country_list
 from ..profiles import JOB_TYPES, SENIORITIES, WORK_MODES
 
-FLAGS = [("citizenship", "Canadian citizenship"), ("permanent residence", "Permanent residence"), ("security clearance", "A security clearance"),
+FLAGS = [("citizenship", "Citizenship of the country"), ("permanent residence", "Permanent residence"), ("security clearance", "A security clearance"),
          ("french", "French"), ("own vehicle", "My own vehicle"), ("night shifts", "Night or rotating shifts"),
          ("sponsorship", "No sponsorship for a work permit"), ("physical", "Heavy lifting")]
-CONTACT = [("name", "Full name"), ("email", "Email"), ("phone", "Phone"), ("city", "City"), ("province", "Province"),
+CONTACT = [("name", "Full name"), ("email", "Email"), ("phone", "Phone"), ("city", "City"), ("province", "Province or state"),
            ("github", "GitHub link"), ("portfolio", "Portfolio or website")]
 LISTS = [("languages", "Languages"), ("tools_equipment", "Tools and equipment"), ("awards", "Awards")]
 ROWS = {"projects": ("name", "link", "tech", "start", "end", "bullets"), "licences_certifications": ("name", "issuer", "number", "date", "expires"),
@@ -41,7 +44,7 @@ def looking_for(d: dict) -> dict:
     if isinstance(pay, (int, float)):
         pay = {"amount": pay, "period": "hour" if pay < 300 else "year"}
     mine = set().union(*(_kind(str(f)) for f in d.get("work_eligibility_flags") or []))
-    return {"pay": pay or {}, "terms": joined(st.get("eligible_terms")), "lengths": joined(st.get("accepted_lengths")), "notify": n,
+    return {"currency": pay_floor_currency(d), "pay": pay or {}, "terms": joined(st.get("eligible_terms")), "lengths": joined(st.get("accepted_lengths")), "notify": n,
             "flags": {k for k, _ in FLAGS if _kind(k) & mine}, "lists": {k: joined(d.get(k)) for k in (
                 "target_titles", "skills", "certifications_licences", "preferred_locations", "exclude_keywords", "watchlist_companies")}}
 
@@ -51,6 +54,9 @@ def save_looking_for(d: dict, form, fields) -> str:
     amount, km = _line(form.get("pay")).replace("$", "").replace(",", ""), _line(form.get("max_commute_km"))
     if amount and not re.fullmatch(r"\d+(\.\d+)?", amount) or km and not re.fullmatch(r"\d+", km):
         return "Write the minimum pay and the distance as numbers only."
+    lands, unknown = country_list(str(form.get("countries") or ""))
+    if unknown:
+        return f"“{unknown[0][:60]}” isn't a country ApplyMate knows. Check the spelling."
     lengths = items(form.get("lengths"))
     if any(not x.isdigit() for x in lengths):
         return "Write work term lengths as months, such as 4, 8."
@@ -62,7 +68,10 @@ def save_looking_for(d: dict, form, fields) -> str:
         d[k] = [x for x in d.get(k) or [] if x in now] + [x for x in now if x not in (d.get(k) or [])]      # keeps the order it had
     d["anywhere_in_canada"] = form.get("anywhere_in_canada") == "1"
     d["max_commute_km"] = int(km) if km else None
-    d["min_pay"] = {"amount": float(amount), "period": "year" if form.get("pay_period") == "year" else "hour"} if amount else None
+    d["min_pay"] = {"amount": float(amount), "period": "year" if form.get("pay_period") == "year" else "hour",
+                    "currency": form.get("pay_currency") if form.get("pay_currency") in MONEY else pay_floor_currency(d)} if amount else None
+    if form.get("countries") is not None:
+        d["countries"] = lands
     picked = set(form.getlist("flags"))
     known = set().union(*(_kind(k) for k, _ in FLAGS))
     others = [f for f in d.get("work_eligibility_flags") or [] if not _kind(str(f)) & known]

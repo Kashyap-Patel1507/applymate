@@ -86,7 +86,7 @@ def test_connection_error_retries(monkeypatch):
 
 def test_a_shared_provider_is_left_alone_after_too_many_requests():
     page = "<html>please solve this g-recaptcha</html>"
-    c, _ = client({"/robots.txt": Resp(404), "a.wd3": Resp(429, page), "b.wd3": Resp(200, "{}")}, backoff_base=0)
+    c, _ = client({"/robots.txt": Resp(404), "a.wd3": Resp(429, page), "b.wd3": Resp(200, "{}"), "a.wd5": Resp(200, "{}")}, backoff_base=0)
     for url in ("https://a.wd3.myworkdayjobs.com/jobs", "https://b.wd3.myworkdayjobs.com/jobs"):
         try:
             c.get(url)
@@ -94,6 +94,8 @@ def test_a_shared_provider_is_left_alone_after_too_many_requests():
         except Blocked:
             pass
     assert not [u for u in c.session.calls if "b.wd3" in u] and 290 < c.cooling("b.wd3.myworkdayjobs.com") <= 300
-    c._cooling["myworkdayjobs.com"] = (0.0, 300)         # the pause is over
+    assert c.get("https://a.wd5.myworkdayjobs.com/jobs").status == 200                  # another data centre isn't stopped
+    assert 290 < c.next_ready("myworkdayjobs.com") <= 300
+    c._cooling["wd3.myworkdayjobs.com"] = (0.0, 300)         # the pause is over
     assert c.get("https://b.wd3.myworkdayjobs.com/jobs").status == 200
     assert c.cooling("other.example.com") == 0

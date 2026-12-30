@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 from .util import norm
+from .world import place_coords
 
 COORDS = {
     "toronto": (43.65, -79.38), "ottawa": (45.42, -75.69), "mississauga": (43.59, -79.64),
@@ -50,8 +52,20 @@ def coords(city: str | None):
     return _N.get(norm(city or "")) if city else None
 
 
-def distance_km(a: str | None, b: str | None) -> float | None:
-    ca, cb = coords(a), coords(b)
+@lru_cache(maxsize=20000)
+def _where(place: str, home: str | None):
+    c = coords(place.split(",")[0]) if home in (None, "Canada") and ("," not in place or parse_canadian(place)) else None
+    return c or place_coords(place, home)
+
+
+def parse_canadian(place: str) -> bool:
+    from .classify import PROV_LOOKUP
+    return norm(place.rpartition(",")[2]) in PROV_LOOKUP or norm(place).endswith(" canada")
+
+
+def distance_km(a: str | None, b: str | None, home: str | None = None, there: str | None = None) -> float | None:
+    """Between two places. `home` and `there`: the country each is in, when the name alone doesn't say."""
+    ca, cb = _where(a, home) if a else None, _where(b, there) if b else None
     if not ca or not cb:
         return None
     lat1, lon1, lat2, lon2 = map(math.radians, (*ca, *cb))

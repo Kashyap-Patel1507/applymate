@@ -6,6 +6,9 @@ profile.yaml may hold, per person:
     under_experience: {TASK: Beta Labs}         # projects that belong to a job, not under Projects
     experience_order: [Acme, Beta Labs]    # default: newest first
     leave_out_sections: [volunteer]                # also: projects, licences_certifications
+    project_order: [Alpha, Beta]                   # how the chosen projects are listed; default: best match first
+    style: centered                                # default: standard
+    earliest_start: 2027-05                        # no documents for a job that starts before this month
 Their free-text instructions for Claude are in resume_prompt.md.
 """
 from __future__ import annotations
@@ -17,7 +20,7 @@ import re
 from ..keywords import has_term
 from ..util import norm
 from .honesty import IMPLIED, Facts, _strings, implied, numbers_in, unsupported
-from .resume_model import Bullet, Item, ResumeDoc, fmt_date
+from .resume_model import Bullet, Item, ResumeDoc, fallback_summary, fmt_date, relevance
 from .resume_sections import skill_names
 
 FORBIDDEN = re.compile(r"\b(relocat\w*|available (to (start|begin|join)|from|immediately|for (a|an|the)\b)|"
@@ -69,8 +72,9 @@ class Checker:
         self.m, self.facts, self.jk, self.exempt = master, facts, job_keywords, exempt
         self.jd_numbers = numbers_in(jd)
         self.jd = norm(jd)
-        self.tools = [s for s in skill_names(master.get("skills") or {}) if len(norm(s)) > 1] \
-            if isinstance(master.get("skills"), dict) else []
+        groups = master.get("skills") if isinstance(master.get("skills"), dict) else {}
+        self.tools = [s for s in skill_names({**groups, **{f"+{k}": v for k, v in (master.get("confirmed_skills") or {}).items()}})
+                      if len(norm(s)) > 1 and norm(s) not in ("go", "excel", "rust")]
 
     def entry(self, eid: str) -> dict | None:
         m = re.fullmatch(r"\[?([ep])(\d+)\]?", eid.strip())
@@ -91,9 +95,30 @@ class Checker:
         elsewhere = [s for s in dict.fromkeys([*self.tools, *(x for x, _ in IMPLIED)]) if has_term(t, s) and not has_term(n, s)]
         if elsewhere:
             return f"not part of this entry: {', '.join(elsewhere)}"
+        plain = [s for s in ("Go", "Excel", "Rust") if re.search(rf"(?<![.\w]){s}\b", text) and not re.search(rf"\b{s}\b", own)
+                 and not text.startswith(s)]       # also everyday words, so only the capitalized name counts
+        if plain:
+            return f"not part of this entry: {', '.join(plain)}"
         if FORBIDDEN.search(text):
             return "availability or relocation line"
         return "too long" if len(text) > 330 else None
+
+    def focus(self, text: str, entry: dict) -> bool:
+        """Whether a short focus after a job title, e.g. "Data Pipelines", describes that job's own work."""
+        words = re.findall(r"[a-z]{3,}", text.lower())
+        own = norm("\n".join(_strings(entry)))
+        return 0 < len(words) <= 5 and len(text) <= 45 and not re.search(r"\b(senior|lead|manager|head|director|principal)\b", text, re.I) \
+            and not numbers_in(text) and self.bullet(text, entry) is None and \
+            all(w in ("and", "the", "for") or w[:max(4, len(w) - 3)] in own for w in words)
+
+    def skill(self, text: str) -> bool:
+        """A skill in the record, also as "Machine Learning (ML)"."""
+        m = re.fullmatch(r"(.+?)\s*\(([A-Za-z&/]{2,6})\)", text)
+        if m:                                    # the short form proves the long one, and the other way round
+            short = "".join(w[0] for w in re.split(r"[\s/-]+", m.group(1)) if w).lower() == m.group(2).lower()
+            full, abbr = self.facts.has(m.group(1)), self.facts.has(m.group(2))
+            return (full and abbr) or (short and (full or abbr))
+        return bool(norm(text)) and self.facts.has(text)
 
     def sentence(self, text: str) -> str | None:
         if FORBIDDEN.search(text):
@@ -115,7 +140,10 @@ def clean(line) -> str:
 
 def check_plan(plan: dict, ck: Checker) -> tuple[dict, list[str]]:
     """Keep only lines that pass. Returns (checked plan, problems to fix)."""
-    ok: dict = {"experience": {}, "projects": {}, "cover_letter": [], "skills": []}
+    ok: dict = {"experience": {}, "projects": {}, "cover_letter": [], "skills": [], "focus": {}}
+    good = [s for s in re.split(r"(?<=[.!?])\s+", clean(plan.get("summary"))) if s and not ck.sentence(s)
+            and not unsupported(s, ck.facts, ck.jk)]
+    ok["summary"] = " ".join(good)
     problems: list[str] = []
     for kind in ("experience", "projects"):
         for row in plan.get(kind) or []:
@@ -123,6 +151,12 @@ def check_plan(plan: dict, ck: Checker) -> tuple[dict, list[str]]:
             e = ck.entry(eid)
             if e is None or eid[0] != kind[0]:
                 continue
+            if kind == "experience":
+                said = norm(e.get("title")).split()           # "Machine Learning Intern (Machine Learning Pipelines)" says it twice
+                focus = " ".join(w for w in clean(row.get("focus")).strip("()").split() if norm(w) not in said)
+                focus = re.sub(r"^(and|for|the|&)\s+|\s+(and|for|the|&)$", "", focus, flags=re.I)
+                if focus and ck.focus(focus, e):
+                    ok["focus"][eid] = focus[:1].upper() + focus[1:]
             keep = ok[kind].setdefault(eid, [])
             for b in map(clean, row.get("bullets") or []):
                 why = ck.bullet(b, e) if b else "empty"
@@ -151,12 +185,17 @@ def check_plan(plan: dict, ck: Checker) -> tuple[dict, list[str]]:
     if not WORDS[0] <= n <= WORDS[1] or len(ok["cover_letter"]) != 4:
         problems.append(f"cover letter: {len(ok['cover_letter'])} usable paragraphs, {n} words; "
                         f"needs 4 paragraphs and {WORDS[0]} to {WORDS[1]} words")
+    # an everyday word of the posting, all lower case ("databases"), that names no tool
+    general = lambda x: bool(re.fullmatch(r"[a-z][a-z /-]{3,40}", x)) and has_term(ck.jd, x) and not unsupported(x, ck.facts, ck.jk) \
+        and not any(has_term(norm(x), t) for t in ck.jk if not ck.facts.has(t))
     have = {norm(s): s for v in (ck.m.get("skills") or {}).values() for s in v} \
         if isinstance(ck.m.get("skills"), dict) else {}
     for g in plan.get("skills") or []:
-        items = list(dict.fromkeys(have[norm(x)] for x in g.get("items") or [] if norm(x) in have))
+        items = list(dict.fromkeys(have.get(norm(x)) or clean(x) for x in g.get("items") or []
+                                   if norm(x) in have or ck.skill(clean(x)) or general(clean(x))))
         if items and clean(g.get("group")) and not unsupported(g["group"], ck.facts, ck.jk):
             ok["skills"].append({"name": clean(g["group"]), "items": items})
+    ok["keywords"] = list(dict.fromkeys(k for k in map(clean, plan.get("keywords") or []) if len(k) <= 60 and has_term(ck.jd, k)))[:70]
     ok["gaps"] = [clean(g) for g in plan.get("gaps") or [] if clean(g)][:12]
     return ok, problems
 
@@ -176,6 +215,10 @@ def merge(first: dict, fixes: dict) -> dict:
         old = [str(r.get("id") or "").strip("[] ") for r in first.get(kind) or []]
         out[kind] = [new.get(i, r) for i, r in zip(old, first.get(kind) or [])] + [r for i, r in new.items() if i not in old]
     out["cover_letter"] = fixes.get("cover_letter") or first.get("cover_letter") or []
+    out["keywords"] = first.get("keywords") or []
+    out["summary"] = fixes.get("summary") or first.get("summary") or ""
+    focus = {str(r.get("id") or "").strip("[] "): r.get("focus") for r in first.get("experience") or []}
+    out["experience"] = [{**r, "focus": r.get("focus") or focus.get(str(r.get("id") or "").strip("[] ")) or ""} for r in out["experience"]]
     return out
 
 
@@ -183,9 +226,74 @@ def add_proven(doc: ResumeDoc, keywords: list, facts: Facts) -> None:
     """List every skill of the posting that the person has, in the posting's own spelling."""
     listed = norm("\n".join(s for g in doc.skill_groups for s in [g["name"], *g["items"]]))
     mine = norm("\n".join([*facts.terms, *facts.implied]))
+    if doc.style == "centered":              # a word that the bullets already show is not repeated
+        listed = norm("\n".join([listed, doc.summary, *(x for _, it, b in doc.all_bullets() for x in (b.text, it.head, it.side.get("under") or ""))]))
     more = [k.term for k in keywords if has_term(mine, k.term) and not has_term(listed, k.term)]
-    if more:
+    if more and doc.style == "centered" and len(doc.skill_groups) > 5:
+        doc.skill_groups[-1] = {**doc.skill_groups[-1], "items": list(dict.fromkeys([*doc.skill_groups[-1]["items"], *more]))}
+    elif more:
         doc.skill_groups = [*doc.skill_groups, {"name": "Other knowledge", "items": list(dict.fromkeys(more))}]
+
+
+MONTH = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _spoken(v) -> str:
+    """'12/2024' -> 'Dec 2024'; a year alone stays a year."""
+    m = re.fullmatch(r"(\d\d)/(\d{4})", fmt_date(v))
+    return f"{MONTH[int(m.group(1)) - 1]} {m.group(2)}" if m and 1 <= int(m.group(1)) <= 12 else fmt_date(v)
+
+
+def _span(e: dict) -> str:
+    if e.get("expected_end"):
+        return f"{_spoken(e.get('start'))} - {_spoken(e['expected_end'])} (Expected)"
+    a, b = _spoken(e.get("start")), _spoken(e.get("end") or ("Present" if e.get("start") else ""))
+    return f"{a} - {b}" if a and b and a != b else a or b or _spoken(e.get("date"))
+
+
+def use_style(doc: ResumeDoc, master: dict, rules: dict | None, plan: dict | None, keywords: list, pages: int = 2) -> None:
+    """The "centered" look: centered header, a summary first, dates and places on the right, projects in the person's order."""
+    rules = rules if isinstance(rules, dict) else {}
+    if rules.get("style") == "centered":
+        doc.style, doc.headline = "centered", ""
+        doc.order = [s for s in ("summary", "licences", "tickets", "skills", "tools", "education", "experience", "projects", "volunteer",
+                                 "certifications") if s in doc.order or s == "summary"]
+        doc.summary = (plan or {}).get("summary") or (master.get("summary") or "").strip() or fallback_summary(master, keywords)
+        doc.skill_groups = doc.skill_groups[:6]
+        for kind, rows in doc.items.items():
+            for it in rows:
+                e = (master.get(kind) or [])[int(it.id[1:])]
+                if kind == "projects":
+                    it.head, tech = e.get("name") or "", sorted(e.get("tech") or [], key=lambda x: -relevance(x, keywords))[:8]
+                    it.side = {"right": _span(e), "under": ", ".join(tech)}
+                elif kind == "education":
+                    cred, prog = e.get("credential") or "", e.get("program") or ""
+                    it.head = cred if not prog or norm(prog) in norm(cred) else f"{cred} in {prog}"
+                    notes = [*([f"GPA: {e['gpa']}"] if e.get("gpa") else []), *(e.get("details") or [])]
+                    it.bullets = []
+                    it.side = {"right": _span(e), "under": e.get("school") or "", "under_right": e.get("city") or "", "note": " | ".join(notes)}
+                else:
+                    title, org = e.get("title") or e.get("role") or "", e.get("company") or e.get("organization") or ""
+                    focus = (plan or {}).get("focus", {}).get(it.id) if kind == "experience" else ""
+                    it.head = title + (f" ({focus})" if focus else "")
+                    it.side = {"right": _span(e), "under": org, "under_right": e.get("city") or ""}
+        if pages == 1:                       # one page: the closest skills, no course lists, certifications on one or two lines
+            for g in doc.skill_groups:
+                while len(g["items"]) > 3 and len(f"{g['name']}: {', '.join(g['items'])}") > 112:
+                    g["items"] = g["items"][:-1]
+            doc.skill_groups = doc.skill_groups[:6]
+            for it in doc.items.get("education") or []:
+                short = [x for x in it.side["note"].split(" | ") if x and not norm(x).startswith("coursework")]
+                it.side["under"], it.side["note"] = " | ".join([it.side["under"], *short]), ""
+            doc.certifications = [" | ".join(re.sub(r"\s*\((?!\d)[^()]*\)", "", c) for c in doc.certifications[:4])] if doc.certifications else []
+    order_projects(doc, rules)
+
+
+def order_projects(doc: ResumeDoc, rules: dict | None) -> None:
+    order = [_key(x) for x in (rules or {}).get("project_order") or []]
+    if order:
+        doc.items["projects"] = sorted(doc.items.get("projects") or [], key=lambda it: next(
+            (i for i, o in enumerate(order) if o in _key(it.head)), len(order)))
 
 
 def _shingles(s: str, n: int = 9) -> list[str]:
@@ -300,30 +408,49 @@ def _save(d, title: str, author: str) -> bytes:
 
 
 def resume_docx(name: str, contact: str, sections: list[dict], font: float, margin: float,
-                headline: str = "") -> bytes:
+                headline: str = "", centered: bool = False) -> bytes:
     """The same resume as an editable Word file: one column, real headings, no tables."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Inches, Pt, RGBColor
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
     d, s, st = _docx()
+    face, ink = ("Calibri", RGBColor(0x1F, 0x38, 0x64)) if centered else ("Arial", RGBColor(0, 0, 0))
+    st.font.name = face
     st.font.size = Pt(font)
     s.left_margin = s.right_margin = s.top_margin = s.bottom_margin = Inches(margin)
     h1 = d.styles["Heading 1"]
-    h1.font.name, h1.font.size, h1.font.bold, h1.font.color.rgb = "Arial", Pt(11.5), True, RGBColor(0, 0, 0)
+    h1.font.name, h1.font.size, h1.font.bold, h1.font.color.rgb = face, Pt(11.5), True, ink
     h1.element.rPr.rFonts.set(qn("w:asciiTheme"), "")
     for a in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
         h1.element.rPr.rFonts.attrib.pop(qn(f"w:{a}"), None)
     h1.paragraph_format.space_before, h1.paragraph_format.space_after = Pt(8), Pt(3)
     h1.paragraph_format.keep_with_next = True
-    r = d.add_paragraph().add_run(name)
-    r.bold, r.font.size = True, Pt(17)
+    r = d.add_paragraph().add_run(name.upper() if centered else name)
+    r.bold, r.font.size, r.font.color.rgb = True, Pt(17), ink
     if headline:
         d.add_paragraph().add_run(headline).bold = True
-    d.add_paragraph(contact)
+    for row in contact.split("\n"):
+        d.add_paragraph(row)
+    if centered:
+        for p in d.paragraphs:
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    def two(left: str, right: str, bold: bool = False, italic: bool = False):
+        """Left text and right text on one line, with a tab stop: no table."""
+        p = d.add_paragraph()
+        p.paragraph_format.tab_stops.add_tab_stop(Inches(8.5 - 2 * margin), WD_TAB_ALIGNMENT.RIGHT)
+        p.paragraph_format.space_after = Pt(0)
+        for text in (left, f"\t{right}" if right else ""):
+            if text:
+                run = p.add_run(text)
+                run.bold, run.italic = bold, italic and text == left
+        return p
 
     def bullet(text: str):
-        p = d.add_paragraph(text, style="List Bullet")
+        p = d.add_paragraph("\u00a0".join(text.rsplit(" ", 1)) if centered else text, style="List Bullet")
         p.paragraph_format.space_after = Pt(1.5)
+        return p
     for sec in sections:
         h = d.add_paragraph(sec["heading"], style="Heading 1")
         edge = OxmlElement("w:pBdr")
@@ -342,6 +469,19 @@ def resume_docx(name: str, contact: str, sections: list[dict], font: float, marg
                 bullet(x)
         elif sec["kind"] == "items":
             for it in sec["entries"]:
+                if "right" in it:
+                    ps = [two(it["line"], it["right"], bold=True)]
+                    ps[0].paragraph_format.space_before = Pt(4)
+                    if it["sub"] or it["sub_right"]:
+                        ps.append(two(it["sub"], it["sub_right"], italic=True))
+                    if it["note"]:
+                        ps.append(d.add_paragraph(it["note"]))
+                    ps += [bullet(b) for b in it["bullets"]]
+                    for p in ps[:-1]:                       # the whole entry stays on one page
+                        p.paragraph_format.keep_with_next = True
+                    for p in ps:
+                        p.paragraph_format.keep_together = True
+                    continue
                 p = d.add_paragraph()
                 p.add_run(it["line"]).bold = True
                 p.paragraph_format.keep_with_next = bool(it["sub"] or it["bullets"])

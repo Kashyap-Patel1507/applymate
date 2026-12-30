@@ -24,16 +24,34 @@
   li { margin: 0 0 1.5pt 0; padding-left: 11pt; text-indent: -11pt; }
   p { margin: 0 0 3pt 0; }
   .skills p { margin: 0 0 1.5pt 0; }
+{% if centered %}
+  /* Carlito has the exact letter widths of Calibri, which the Word file uses */
+  @font-face { font-family: Carlito; src: url("{{ fonts }}/Carlito-Regular.ttf"); }
+  @font-face { font-family: Carlito; font-weight: bold; src: url("{{ fonts }}/Carlito-Bold.ttf"); }
+  @font-face { font-family: Carlito; font-style: italic; src: url("{{ fonts }}/Carlito-Italic.ttf"); }
+  html { font-family: Carlito, Calibri, "Helvetica Neue", Arial, sans-serif; }
+  h1, .contact { text-align: center; }
+  h1, h2 { color: #1f3864; }
+  .contact { margin-bottom: 2pt; }
+  .item { page-break-inside: avoid; }
+  .two { display: flex; justify-content: space-between; margin: 0; }
+  .two span + span { white-space: nowrap; padding-left: 12pt; }
+  .item-sub .left { font-style: italic; }
+  .keep { white-space: nowrap; }
+{% endif %}
 </style>
+{% macro line(t) %}{% set w = t.rsplit(" ", 2) %}{% if centered and w | length == 3 %}{{ w[0] }} <span class="keep">{{ w[1] }} {{ w[2] }}</span>{% else %}{{ t }}{% endif %}{% endmacro %}
 </head>
 <body>
-<h1>{{ contact.name }}</h1>
+<h1>{{ contact.name | upper if centered else contact.name }}</h1>
 {% if headline %}<p class="headline">{{ headline }}</p>{% endif %}
-<p class="contact">{% for p in contact_line.split(" | ") %}<span style="white-space:nowrap">{{ p }}</span>{% if not loop.last %} | {% endif %}{% endfor %}</p>
+{% for row in contact_line.split("\n") %}
+<p class="contact">{% for p in row.split(" | ") %}<span style="white-space:nowrap">{{ p }}</span>{% if not loop.last %} | {% endif %}{% endfor %}</p>
+{% endfor %}
 {% for section in sections %}
 <h2>{{ section.heading }}</h2>
 {% if section.kind == "summary" %}
-<p>{{ section.text }}</p>
+<p>{{ line(section.text) }}</p>
 {% elif section.kind == "skills" %}
 <div class="skills">{% for g in section.groups %}<p><b>{{ g.name }}:</b> {{ g["items"] | join(", ") }}</p>{% endfor %}</div>
 {% elif section.kind == "list" %}
@@ -43,9 +61,15 @@
 {% else %}
 {% for it in section.entries %}
 <div class="item">
+  {% if centered %}
+  <p class="item-head two"><span>{{ it.line }}</span> <span>{{ it.right }}</span></p>
+  {% if it.sub or it.sub_right %}<p class="item-sub two"><span class="left">{{ it.sub }}</span> <span>{{ it.sub_right }}</span></p>{% endif %}
+  {% if it.note %}<p class="item-sub">{{ it.note }}</p>{% endif %}
+  {% else %}
   <p class="item-head">{{ it.line }}</p>
   {% if it.sub %}<p class="item-sub">{{ it.sub }}</p>{% endif %}
-  {% if it.bullets %}<ul>{% for b in it.bullets %}<li>&bull; {{ b }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+  {% if it.bullets %}<ul>{% for b in it.bullets %}<li>&bull; {{ line(b) }}</li>{% endfor %}</ul>{% endif %}
 </div>
 {% endfor %}
 {% endif %}

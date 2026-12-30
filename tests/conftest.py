@@ -125,6 +125,7 @@ def profile(settings):
         "target_titles": ["Data Analyst", "Business Intelligence Analyst"],
         "skills": ["Python", "SQL", "Power BI", "Excel"],
         "certifications_licences": ["G licence", "First Aid/CPR"],
+        "countries": ["Canada"],
         "preferred_locations": ["Windsor", "Toronto", "Remote-Canada"],
         "max_commute_km": 60,
         "work_mode": ["remote", "hybrid", "on-site"],

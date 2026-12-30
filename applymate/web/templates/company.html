@@ -4,7 +4,7 @@
 {% block body %}
 <section class="card"><div class="jc-head">{{ logo(name, 'lg') }}<div>
   <h1>{{ name }}</h1>
-  <p class="muted">{{ rows | length }} open posting{{ '' if rows | length == 1 else 's' }} in Canada{% if boards %} across {{ boards | length }} board{{ '' if boards | length == 1 else 's' }}{% endif %}.</p></div></div>
+  <p class="muted">{{ rows | length }} open posting{{ '' if rows | length == 1 else 's' }}{% if boards %} across {{ boards | length }} board{{ '' if boards | length == 1 else 's' }}{% endif %}.</p></div></div>
   {% if boards %}<details><summary>Boards and health</summary><ul class="plain sm">
     {% for b in boards %}<li>{{ b.board_key }}: {{ b.last_status or '' }} · last run {{ (b.last_run_at or '-')[:10] }} · {{ b.last_count or 0 }} jobs{% if b.needs_fixing %} · <span class="miss">needs fixing</span>{% endif %}</li>{% endfor %}
   </ul></details>{% endif %}

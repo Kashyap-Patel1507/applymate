@@ -10,6 +10,7 @@ from dataclasses import dataclass, field as dc_field
 from datetime import timedelta
 
 from .models import RawJob
+from .world import CURRENCY, country_name, find_city, read_place
 from .util import contains_phrase, html_to_markdown, norm, original_date, parse_date, parse_timestamp, today
 
 # ----------------------------------------------------------------------------- location
@@ -53,9 +54,30 @@ CITIES = {
     "halifax": "NS", "dartmouth": "NS", "sydney": "NS", "moncton": "NB", "fredericton": "NB",
     "saint john": "NB", "st john s": "NL", "charlottetown": "PE", "whitehorse": "YT",
     "yellowknife": "NT", "iqaluit": "NU",
+    "owen sound": "ON", "fort frances": "ON", "timmins": "ON", "orillia": "ON", "collingwood": "ON", "brockville": "ON",
+    "cobourg": "ON", "bolton": "ON", "stouffville": "ON", "georgetown": "ON", "st thomas": "ON", "ancaster": "ON",
+    "stoney creek": "ON", "grimsby": "ON", "caledon": "ON", "bradford": "ON", "innisfil": "ON", "midland": "ON",
+    "huntsville": "ON", "pembroke": "ON", "petawawa": "ON", "kenora": "ON", "dryden": "ON", "tillsonburg": "ON",
+    "brossard": "QC", "kirkland": "QC", "pointe claire": "QC", "terrebonne": "QC", "repentigny": "QC", "drummondville": "QC",
+    "granby": "QC", "blainville": "QC", "chicoutimi": "QC", "rimouski": "QC", "saint jerome": "QC", "vaudreuil dorion": "QC",
+    "saint hyacinthe": "QC", "shawinigan": "QC", "sept iles": "QC", "val d or": "QC", "rouyn noranda": "QC", "sorel tracy": "QC",
+    "squamish": "BC", "langford": "BC", "courtenay": "BC", "cranbrook": "BC", "penticton": "BC", "vernon": "BC",
+    "chilliwack": "BC", "maple ridge": "BC", "port coquitlam": "BC", "new westminster": "BC", "campbell river": "BC",
+    "fort st john": "BC", "dawson creek": "BC", "whistler": "BC", "white rock": "BC", "west vancouver": "BC", "terrace": "BC",
+    "sherwood park": "AB", "fort saskatchewan": "AB", "spruce grove": "AB", "st albert": "AB", "leduc": "AB", "okotoks": "AB",
+    "cochrane": "AB", "canmore": "AB", "banff": "AB", "camrose": "AB", "lloydminster": "AB", "pincher creek": "AB", "brooks": "AB",
+    "estevan": "SK", "kindersley": "SK", "moose jaw": "SK", "prince albert": "SK", "swift current": "SK", "yorkton": "SK",
+    "north battleford": "SK", "steinbach": "MB", "winkler": "MB", "portage la prairie": "MB", "thompson": "MB", "selkirk": "MB",
+    "antigonish": "NS", "truro": "NS", "new glasgow": "NS", "bridgewater": "NS", "yarmouth": "NS", "bedford": "NS",
+    "atholville": "NB", "bathurst": "NB", "miramichi": "NB", "edmundston": "NB", "dieppe": "NB", "riverview": "NB",
+    "labrador city": "NL", "corner brook": "NL", "gander": "NL", "mount pearl": "NL", "summerside": "PE",
 }
+# Other ways the same city is written.
+CITY_NAMES = {"ville de quebec": "quebec city", "ville de montreal": "montreal", "saint catharines": "st catharines",
+              "saint john s": "st john s", "saint albert": "st albert"}
 # Cities that also exist elsewhere: need a province/country hint to count as Canadian.
-AMBIGUOUS_CITIES = {"london", "windsor", "hamilton", "kingston", "victoria", "richmond",
+AMBIGUOUS_CITIES = {"midland", "georgetown", "bradford", "huntsville", "vernon", "thompson", "terrace", "bedford", "truro", "yarmouth",
+                    "bridgewater", "riverview", "brooks", "selkirk", "kirkland", "bathurst", "bolton", "granby", "terrebonne", "london", "windsor", "hamilton", "kingston", "victoria", "richmond",
                     "cambridge", "waterloo", "burlington", "delta", "essex", "sydney",
                     "concord", "aurora", "milton", "stratford", "woodstock", "brampton",
                     "markham", "newmarket", "guelph", "regina", "lakeshore", "chatham",
@@ -98,8 +120,8 @@ class Location:
 
     def label(self) -> str:
         if self.remote and not self.city:
-            return f"Remote - {self.country or 'Unknown'}"
-        parts = [self.city, self.province]
+            return f"Remote - {self.province or self.country or 'Unknown'}"
+        parts = [self.city, self.province or (self.country if self.country != "Canada" else None)]
         s = ", ".join(p for p in parts if p)
         if self.remote:
             s = f"{s} (remote)" if s else "Remote"
@@ -112,9 +134,7 @@ def _country_from_hint(hint: str | None) -> str | None:
     h = norm(hint)
     if h in ("ca", "can", "canada"):
         return "Canada"
-    if h in NON_CA_COUNTRIES or (len(h) == 2 and h not in ("ca",)):
-        return hint.strip()
-    return None
+    return country_name(hint) or (hint.strip() if h in NON_CA_COUNTRIES or len(h) == 2 else None)
 
 
 def _ca_is_california(ntoks: list[str], hint_country: str | None) -> bool:
@@ -141,7 +161,73 @@ def _ca_is_california(ntoks: list[str], hint_country: str | None) -> bool:
     return norm(hint_country or "") in US_MARKERS
 
 
+_STORE_CODE = re.compile(r"^\s*\(CAN\)\s+([A-Z]{2})\s+(.+?)\s+\d{4,5}\b")        # "(CAN) BC VICTORIA 03109 WM SUPERCENTER"
+_LONGEST_FIRST = sorted([*CITIES, *CITY_NAMES], key=len, reverse=True)
+_PROVINCE_WORDS = {a: c for a, c in PROV_LOOKUP.items() if len(a) > 3}
+
+
+def nice_city(name: str) -> str:
+    name = CITY_NAMES.get(name, name)
+    return re.sub(r"\b(St|Ste) ", r"\1. ", name.title()).replace("John S", "John's")
+
+
 def parse_location(raw: str, country_hint: str | None = None) -> Location:
+    m = _STORE_CODE.match(raw or "")
+    if m and m.group(1).lower() in PROV_LOOKUP:
+        town = norm(m.group(2))
+        return Location(city=nice_city(town), province=PROV_LOOKUP[m.group(1).lower()], country="Canada", raw=raw)
+    bare = {"sainte marie": "QC", "georgetown": "ON"}.get(re.sub(r"[\s-]+", " ", norm(raw)))      # alone, only Canadian boards write them so
+    if bare and _country_from_hint(country_hint) in (None, "Canada"):
+        return Location(city=raw.strip(), province=bare, country="Canada", raw=raw)
+    if centre := re.fullmatch(r"(.+?)\s+(?:BULK )?DC\s*-\s*\d+", raw or ""):                   # "VAUGHAN DC - 7275" is a distribution centre
+        found = parse_location(centre.group(1).title(), country_hint)
+        found.raw = raw
+        return found
+    loc = _parse_location(raw, country_hint)
+    city, state, country = read_place(raw, country_hint)
+    if loc.country == "Canada" and _country_from_hint(country_hint) != "Canada":
+        town = re.search(r"([^,/|;()]+),\s*CA\b(?!\s*,\s*CA)", raw or "")                  # "Hawthorne, CA" is in California, "Kitimat, CA" isn't
+        name = norm(town.group(1)) if town else ""
+        if name and name != "unavailable" and not country_name(town.group(1).strip()) and name not in CITIES and name not in PROV_LOOKUP and name not in _NOT_A_PLACE and loc.province is None \
+                and "canada" not in norm(raw) and not find_city([name], "Canada"):
+            return Location(city=city or town.group(1).strip(), province="CA", country="United States", remote=loc.remote, raw=raw)
+        if country not in (None, "Canada") and re.match(r"[A-Z]{2}\s*[-–]\s*[A-Z][a-z]", raw or "") and city and country_name(raw[:2]) == country and not _says_canada(re.sub(r"^\w\w", "", raw)):
+            return Location(city=city, province=state, country=country, remote=loc.remote, raw=raw)       # "NL-Amsterdam"
+    if loc.country == "Canada" and country not in (None, "Canada") and not _says_canada(raw) and (
+            state not in (None, "CA") or _country_from_hint(country_hint) == country and city or _names_country(raw, country)):
+        loc.country = country                              # "Vancouver, WA", "Halifax, England"
+    if loc.country != "Canada" and country != "Canada":
+        return Location(city=city, province=state, country=country or loc.country, remote=loc.remote, raw=raw or "")
+    if loc.country == "Canada" and not (loc.city and loc.province):
+        # written without commas: "Mississauga Ontario Canada", "COURTENAY STORE - 7177"
+        s = f" {norm(raw)} "
+        said = loc.province or next((c for a, c in _PROVINCE_WORDS.items() if f" {a} " in s), None)
+        if not loc.city:
+            for name in _LONGEST_FIRST:
+                prov = CITIES[CITY_NAMES.get(name, name)]
+                if f" {name} " in s and (said == prov or not said and name not in AMBIGUOUS_CITIES):
+                    loc.city, said = nice_city(name), prov
+                    break
+        loc.province = said
+    return loc
+
+
+def _says_canada(raw: str) -> bool:
+    parts = [t.strip() for t in re.split(r"[,/|;()\-–]+", raw or "")]
+    return any(norm(t) in ("canada", "can") or t == "CA" or norm(t).endswith(" canada") or norm(t) in PROV_LOOKUP and (len(norm(t)) > 2 or t.isupper())
+               for t in parts)
+
+
+def _names_country(raw: str, country: str) -> bool:
+    return any(country_name(t, codes=False) == country for t in re.split(r"[,/|;()\-–]+", raw or "") if t.strip())
+
+
+def split_places(raw: str) -> list[str]:
+    """"San Francisco, CA; Toronto, Canada" names two places."""
+    return [x.strip() for x in re.split(r"\s*;\s*|\s+/\s+|\s+\|\s+|\s+(?:or|OR|Or)\s+", raw or "") if x.strip()]
+
+
+def _parse_location(raw: str, country_hint: str | None = None) -> Location:
     loc = Location(raw=raw or "")
     s = norm(raw)
     hint_country = _country_from_hint(country_hint)
@@ -176,7 +262,7 @@ def parse_location(raw: str, country_hint: str | None = None) -> Location:
                 continue
             if loc.province and loc.province != prov and not ambiguous:
                 pass
-            loc.city = t2.title().replace("St ", "St. ").replace("Ste ", "Ste. ")
+            loc.city = nice_city(t2)
             loc.province = loc.province or prov
             loc.country = loc.country or "Canada"
             break
@@ -299,6 +385,13 @@ _YEAR_WORD_RX = re.compile(r"\b(" + "|".join(_YEAR_WORDS) + r")\b(?:\s*\(\d{1,2}
 YOE_FR_RX = re.compile(r"(\d{1,2})\s*\+?\s*(?:(?:-|–|à)\s*\d{1,2}\s*)?(?:ans|années)\s+(?:ou plus\s+)?(?:d['’]|de\s+)(?:[\w'’]+\s+){0,3}?expérience", re.I)
 
 
+# Asked for without the word "experience" close by: "5+ years of data or platform engineering", "Minimum 3 years working in...".
+YOE_LOOSE_RX = re.compile(
+    r"(?:(?P<ask>minimum(?:\s+of)?|min\.?|at\s+least|typically)\s+)?(?<![\d$.])(?P<n>\d{1,2})(?P<more>\s*\+|\s*(?:-|–|to)\s*\d{1,2}\s*\+?)?"
+    r"\s*(?:years?|yrs?)(?:\(s\))?['’]?\s*(?:\([^)]{0,20}\)\s*)?(?=(?:of|in|as|working|within|recent|relevant|related|leading|managing|building)\b)", re.I)
+_NOT_ASKED_RX = re.compile(r"\b(more than|over|past|last|next|within|for|celebrat\w+|warranty|contract|term|duration|age|old)\s*(?:the\s+)?(?:past\s+|last\s+|next\s+)?$", re.I)
+
+
 def years_of_experience(body: str) -> float | None:
     vals = []
     body = _YEAR_WORD_RX.sub(lambda m: str(_YEAR_WORDS[m.group(1).lower()]), (body or "").replace("*", ""))
@@ -308,6 +401,13 @@ def years_of_experience(body: str) -> float | None:
         v = int(m.group(1))
         if 0 <= v <= 25:
             vals.append(v)
+    if not vals:
+        for line in body.splitlines():
+            for m in YOE_LOOSE_RX.finditer(line):
+                n = int(m.group("n"))
+                if (m.group("ask") or m.group("more")) and 1 <= n <= 20 and not _NOT_ASKED_RX.search(line[:m.start()]):
+                    vals.append(n)
+                    break                        # "10+ years in IT, including 3+ leading teams" asks for 10
     return float(min(vals)) if vals else None
 
 
@@ -315,12 +415,15 @@ def classify_seniority(title: str, job_type: str, yoe: float | None, ats_hint: s
     t = f" {norm(title)} "
     if job_type in ("co-op", "internship"):
         return "student"
-    if re.search(r" (director|vice president|vp|svp|evp|chief|head of|cfo|cto|ceo|cio|partner|executive director) ", t):
-        return "director+"
-    if re.search(r" (manager|supervisor|superintendent|team lead manager|general manager|store manager|branch manager) ", t) \
-            and not re.search(r" (account manager|product manager|project manager|case manager|property manager)", t):
+    if re.search(r" direct(eur|rice) ", t) and re.search(r" (adjointe?|succursale|magasin|comptes) ", t):       # runs a shop or accounts
         return "manager"
-    if re.search(r" (senior|sr|staff|principal|lead|expert|iii|iv|level 3|specialist ii) ", t):
+    if re.search(r" (director|vice president|vp|avp|svp|evp|(?<!section )chief|head of|cfo|cto|ceo|cio|(?<!business )partner|executive director"
+                 r"|directeur|directrice|vice presidente?) ", t):
+        return "director+"
+    if re.search(r" (manager|supervisor|superintendent|section chief|gestionnaire|superviseure?|chef d equipe) ", t) \
+            and not re.search(r" (account manager|product manager|project manager|case manager|property manager|gestionnaire de (projet|cas|compte|patrimoine)s?)", t):
+        return "manager"
+    if re.search(r" (senior|sr|staff|principale?|lead|experte?|iii|iv|level 3|specialist ii) ", t):
         return "senior"
     if job_type == "new-grad" or re.search(r" (new grad|graduate|entry level|entry|trainee|apprentice|level 1|i) ", t):
         return "entry"
@@ -366,6 +469,8 @@ def classify_field(title: str, body: str, fields: dict, department: str | None =
                 s += 3 + 0.5 * len(norm(p).split())
             if nd and contains_phrase(nd, p):
                 s += 1
+        if not s:                                   # a general or French title word: weaker than a precise title
+            s = max((2 + 0.25 * len(norm(p).split()) for p in spec.get("also") or [] if contains_phrase(nt, p)), default=0.0)
         body_hits = sum(1 for p in spec.get("body") or [] if contains_phrase(nb, p))
         s += min(body_hits, 6) * 0.6
         if s > 0:
@@ -427,51 +532,72 @@ def detect_term(title: str, body: str, job_type: str) -> tuple[str | None, list[
 
 
 # ----------------------------------------------------------------------------- pay
-PAY_RX = re.compile(
-    r"(?:CA\$|C\$|CAD\s*\$?|\$)\s*(\d{1,3}(?:[,\s]\d{3})+|\d+(?:\.\d{1,2})?)\s*([kK])?"
-    r"(?:\s*(?:CAD)?\s*(?:-|–|—|to|and)\s*(?:CA\$|C\$|CAD\s*\$?|\$)?\s*(\d{1,3}(?:[,\s]\d{3})+|\d+(?:\.\d{1,2})?)\s*([kK])?)?"
-    r"(?:\s*(?:CAD|CDN))?\s*(?:/|per|an|a)?\s*(hour|hr|hourly|year|yr|annum|annually|annual|month|week)?",
-    re.I)
+_CODES = "USD|CAD|CDN|EUR|GBP|AUD|NZD|SGD|HKD|INR|CHF|SEK|NOK|DKK|PLN|CZK|HUF|RON|BRL|MXN|ZAR|AED|SAR|QAR|JPY|CNY|RMB|KRW|TWD|PHP|MYR|THB|IDR|VND|ILS|TRY|NGN|KES|EGP|PKR"
+_SIGN = rf"(?:US\$|CA\$|C\$|AU\$|A\$|NZ\$|S\$|HK\$|R\$|MX\$|\$|£|€|₹|¥|₩|₱|₪|zł|\b(?:{_CODES})\b\s*\$?|\bRs\.?)"
+_AMOUNT = r"(\d{1,3}(?:[,\s]\d{2,3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+(?!\d)|\d+(?:\.\d{1,2})?)\s*([kK]\b)?"
+_PER = r"(?:/|\bper\b|\ban?\b|\bp\.)?\s*(hour|hr|hourly|h\b|year|yr|annum|annually|annual|a\.?\b|month|mo\b|monthly|week|wk\b|day|lpa)?"
+_MONEY_RX = re.compile(rf"({_SIGN})\s*{_AMOUNT}(?:\s*({_SIGN}))?(?:\s*(?:-|–|—|to|and)\s*({_SIGN})?\s*{_AMOUNT})?(?:\s*({_SIGN}))?\s*{_PER}", re.I)
+_MONEY_AFTER_RX = re.compile(rf"(?<![\d.,]){_AMOUNT}(?:\s*(?:€|£|zł))?(?:\s*(?:-|–|—|to|and)\s*{_AMOUNT})?\s*(€|£|zł|\b(?:{_CODES})\b)\s*{_PER}", re.I)
+_SYMBOL = {"£": "GBP", "€": "EUR", "₹": "INR", "RS": "INR", "¥": "JPY", "₩": "KRW", "₱": "PHP", "₪": "ILS", "ZŁ": "PLN", "US$": "USD", "CA$": "CAD", "C$": "CAD",
+           "AU$": "AUD", "A$": "AUD", "NZ$": "NZD", "S$": "SGD", "HK$": "HKD", "R$": "BRL", "MX$": "MXN", "CDN": "CAD", "RMB": "CNY"}
+_DOLLARS = {"USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN", "TWD"}
+# How many units make about one dollar: tells an hourly amount from a yearly one, never used to compare pay.
+_SMALL = {"INR": 80, "JPY": 140, "KRW": 1300, "PHP": 55, "CZK": 22, "HUF": 350, "THB": 35, "TWD": 30, "ZAR": 18, "MXN": 18, "TRY": 30, "NGN": 1500, "KES": 130,
+          "EGP": 50, "PKR": 280, "IDR": 15000, "VND": 25000, "CNY": 7, "SEK": 10, "NOK": 10, "DKK": 7, "HKD": 8, "BRL": 5, "PLN": 4, "ILS": 4, "AED": 4, "SAR": 4, "QAR": 4, "MYR": 4}
 
 
 def _num(s: str, k: str | None) -> float:
-    v = float(re.sub(r"[,\s]", "", s))
-    return v * 1000 if k else v
+    s = re.sub(r"[,\s]", "", s)
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", s):                    # 55.000 € is fifty-five thousand
+        s = s.replace(".", "")
+    return float(s) * (1000 if k else 1)
 
 
-def parse_pay(text: str, structured: dict | None = None) -> dict | None:
+def pay_currency(signs: list, country: str | None) -> str:
+    """The currency written beside an amount. A plain "$" is the dollar of the job's country."""
+    for x in signs:
+        x = re.sub(r"\s|\.", "", x or "").upper()
+        x = x[:3] if len(x) == 4 and x.endswith("$") else x           # "CAD $"
+        if x and x != "$":
+            return _SYMBOL.get(x, x)
+    home = CURRENCY.get(country or "")
+    return home if home in _DOLLARS else "USD" if country else "CAD"
+
+
+def parse_pay(text: str, structured: dict | None = None, country: str | None = None) -> dict | None:
     if structured and (structured.get("min") or structured.get("max")):
         p = dict(structured)
+        p["currency"] = str(p.get("currency") or CURRENCY.get(country or "") or "CAD").upper()
         if not p.get("period"):
             v = p.get("max") or p.get("min")
-            p["period"] = "hour" if v and v < 300 else "year"
+            p["period"] = "hour" if v and v < 300 * _SMALL.get(p["currency"], 1) else "year"
         p.setdefault("text", None)
         return p
-    for m in PAY_RX.finditer(text or ""):
+    text = text or ""
+    found = [(m, [m[1], m[4], m[5], m[8]], m[2], m[3], m[6], m[7], m[9]) for m in _MONEY_RX.finditer(text)]
+    found += [(m, [m[5]], m[1], m[2], m[3], m[4], m[6]) for m in _MONEY_AFTER_RX.finditer(text)]
+    for m, signs, n1, k1, n2, k2, unit in sorted(found, key=lambda f: f[0].start()):
         ctx = (text[max(0, m.start() - 120): m.end() + 60]).lower()
-        if not re.search(r"salary|pay|wage|compensation|rate|hour|annual|range|base|earn|\$\d+(\.\d+)?/h", ctx):
+        if not re.search(r"salary|pay|wage|compensation|rate|hour|annual|range|base|earn|remuneration|gehalt|ctc|\$\d+(\.\d+)?/h", ctx):
             continue
         if re.search(r"bonus|referral|signing|revenue|funding|million|billion|tuition|budget", ctx[100:170]):
             continue
-        lo = _num(m.group(1), m.group(2))
-        hi = _num(m.group(3), m.group(4)) if m.group(3) else lo
+        lo = _num(n1, k1 or (k2 if n2 and k2 and _num(n1, None) < 1000 else None))
+        hi = _num(n2, k2) if n2 else lo
         if hi < lo:
             lo, hi = hi, lo
-        unit = (m.group(5) or "").lower()
-        if unit.startswith(("h",)):
-            period = "hour"
-        elif unit.startswith(("y", "an")):
-            period = "year"
-        elif unit.startswith("mo"):
-            period = "month"
-        elif unit.startswith("w"):
-            period = "week"
-        else:
-            period = "hour" if hi < 300 else "year" if hi >= 10000 else None
-        if period is None or lo < 10 or (period == "year" and lo < 15000):
+        currency = pay_currency(signs, country)
+        dollar = _SMALL.get(currency, 1)
+        unit = (unit or "").lower()
+        if unit == "lpa":
+            lo, hi, unit = lo * 100_000, hi * 100_000, "year"
+        period = ("hour" if unit.startswith("h") else "year" if unit.startswith(("y", "a")) else "month" if unit.startswith("mo")
+                  else "week" if unit.startswith("w") else "day" if unit == "day"
+                  else "hour" if hi < 300 * dollar and dollar == 1 else "year" if hi >= 10000 * dollar else None)
+        floor = {"hour": 10 if dollar == 1 and currency in _DOLLARS | {"GBP", "EUR", "CHF"} else 1, "year": 15000 if dollar == 1 else 2000 * dollar}
+        if period is None or lo < floor.get(period, 10) or period == "hour" and lo > 1000 * dollar:
             continue
-        return {"min": lo, "max": hi, "period": period, "currency": "CAD",
-                "text": text[m.start(): m.end()].strip()}
+        return {"min": lo, "max": hi, "period": period, "currency": currency, "text": text[m.start(): m.end()].strip()}
     return None
 
 
@@ -562,10 +688,10 @@ FLAG_RULES: list[tuple[str, str]] = [
     ("own_vehicle", r"own (reliable )?(vehicle|transportation|car)|access to a (reliable )?vehicle|reliable transportation"),
     ("shift_night", r"night shifts?|overnight|rotating shifts?|12[- ]hour shifts|shift work|evenings?,? (and |& )?weekends|weekend availability"),
     ("union", r"\bunion(ized)? (position|role|environment)|collective agreement|bargaining unit|(?-i:\b(?:CUPE|OPSEU|Unifor|ONA|UFCW|IBEW|PSAC|USW|SEIU|Teamsters|OSSTF|ETFO)\b)"),
-    ("citizenship_required", r"canadian citizen(s|ship)? (only|is required|required)|must be (a )?canadian citizen|open to canadian citizens"),
+    ("citizenship_required", r"canadian citizen(s|ship)? (only|is required|required)|must be (a )?canadian citizen|open to canadian citizens|u\.?s\.? citizen(s|ship)? (only|is required|required)|must be an? (u\.?s\.?|united states|american|british|uk|australian|indian) citizen"),
     ("pr_required", r"(canadian citizens? or|must be a) permanent residents?|permanent resident(s)? (of canada )?(only|required)"),
     ("security_clearance", r"security clearance|\b(secret|top secret) (level )?clearance|reliability status|enhanced reliability"),
-    ("no_sponsorship", r"(unable|not able) to (provide )?sponsor|will not sponsor|does not (offer|provide) (visa )?sponsorship|without (the need for )?(visa )?sponsorship|legally (entitled|eligible) to work in canada"),
+    ("no_sponsorship", r"(unable|not able) to (provide )?sponsor|will not sponsor|does not (offer|provide) (visa )?sponsorship|without (the need for )?(visa )?sponsorship|legally (entitled|eligible|authori[sz]ed) to work in (canada|the (us|u\.s\.|united states|uk|united kingdom))"),
     ("commission_only", r"commission[- ]only|100% commission|straight commission"),
     ("door_to_door", r"door[- ]to[- ]door"),
     ("physical_demands", r"lift(ing)? (up to )?\d{2,3}\s*(lbs?|pounds|kg)"),
@@ -683,7 +809,9 @@ def classify(raw: RawJob, fields: dict) -> Classified:
     md = html_to_markdown(raw.description_html) if raw.description_html else (raw.description_text or "")
     body = md
     c = Classified(title=raw.title, description_md=md)
-    locs = [parse_location(l, raw.country) for l in (raw.locations or []) if l]
+    locs = [parse_location(x, raw.country) for l in (raw.locations or []) if l for x in split_places(l)]
+    placed = {l.country for l in locs if l.city or l.province}
+    locs = [l for l in locs if l.city or l.province or l.remote or l.country not in placed] or locs     # "Toronto; Canada" is one place
     if not locs and raw.country:
         locs = [parse_location(raw.country, raw.country)]
     # Workday "2 Locations" style text => rely on country hint
@@ -704,7 +832,7 @@ def classify(raw: RawJob, fields: dict) -> Classified:
     c.seniority = classify_seniority(raw.title, c.job_type, c.yoe, raw.experience_level)
     c.field, c.field_scores = classify_field(raw.title, body, fields, raw.department)
     c.term_start, c.term_lengths = detect_term(raw.title, body, c.job_type)
-    c.pay = parse_pay(body + "\n" + (raw.extra.get("pay_text") or ""), raw.pay)
+    c.pay = parse_pay(body + "\n" + (raw.extra.get("pay_text") or ""), raw.pay, c.primary.country)
     c.credentials = detect_credentials(body)
     c.flags = detect_flags(f"{raw.title}.\n{body}")
     c.grad = grad_eligibility(c.job_type, body, c.flags)

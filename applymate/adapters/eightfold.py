@@ -10,21 +10,26 @@ from .base import Adapter
 
 class EightfoldAdapter(Adapter):
     name = "eightfold"
+    newest_abroad = True
     required = ("host", "domain")
 
     def fetch(self, ctx, company, board):
         self.check_config(board)
+        for place in [board.get("location", "Canada")] + ([""] if ctx.worldwide else []):
+            yield from self._list(ctx, company, board, place, 3000 if place else 300)
+
+    def _list(self, ctx, company, board, place, most):
         start, num = 0, 10
         url = f"https://{board['host']}/api/apply/v2/jobs"
         while True:
             data = ctx.http.get_json(url, params={"domain": board["domain"], "start": start,
-                                                  "num": num, "location": board.get("location", "Canada"),
+                                                  "num": num, "location": place,
                                                   "sort_by": "relevance"})
             positions = data.get("positions") or []
             for p in positions:
                 yield self.parse(p, company, board)
             start += num
-            if not positions or start >= int(data.get("count") or 0) or start >= 3000:
+            if not positions or start >= int(data.get("count") or 0) or start >= most:
                 break
 
     def parse(self, p, company, board):

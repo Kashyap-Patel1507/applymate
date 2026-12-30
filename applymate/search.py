@@ -6,11 +6,14 @@ import re
 from dataclasses import asdict, dataclass, field, fields as dc_fields, replace
 from datetime import date, datetime, timedelta, timezone
 
+from .config import current_fields
 from .db import DB
-from .matching import ProfileMatcher
-from .profiles import Profile
+from .classify import _CODES, annualize, canonical_credentials
+from .world import CURRENCY, STATE_LOOKUP, US_STATES, cities, country_name, find_city, places_of, read_place
+from .matching import ProfileMatcher, _pay_floor, parse_term
+from .profiles import JOB_TYPES, SENIORITIES, WORK_MODES, Profile
 from .store import read_jd
-from .util import norm, today
+from .util import contains_phrase, norm, today
 
 
 # Broad industries shown in the filter. Each groups detailed fields from fields.yaml; the
@@ -18,14 +21,21 @@ from .util import norm, today
 # an industry id below or a single field id (older links / saved searches).
 INDUSTRIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "tech": ("Tech & Data", ("software", "data-analytics", "ai-ml", "cybersecurity")),
-    "engineering-science": ("Engineering & Science", ("engineering", "science-research")),
-    "business-finance": ("Business, Finance & Legal", ("finance-accounting", "banking-insurance",
-                                                        "administration-office", "human-resources", "legal")),
+    "engineering-science": ("Engineering & Science", ("mechanical-engineering", "electrical-engineering", "civil-engineering",
+                                                      "chemical-engineering", "aerospace-aviation", "general-engineering",
+                                                      "science-research")),
+    "automotive-industry": ("Automotive", ("automotive",)),
+    "banking-finance": ("Banking, Finance & Insurance", ("banking", "investments-capital-markets", "insurance",
+                                                          "finance-accounting")),
+    "business-office": ("Business, Office & Legal", ("administration-office", "project-management", "human-resources", "legal",
+                                                     "real-estate-property")),
     "sales-marketing": ("Sales, Marketing & Design", ("sales-bizdev", "marketing-communications", "design-creative")),
     "healthcare": ("Healthcare", ("healthcare-nursing", "allied-health-pharmacy")),
-    "public-education": ("Education, Government & Non-profit", ("education-childcare", "government-public-service",
-                                                                 "social-services-nonprofit")),
-    "trades": ("Trades, Construction & Manufacturing", ("skilled-trades", "construction", "manufacturing-production")),
+    "public-education": ("Education, Government & Community", ("education-childcare", "government-public-service",
+                                                               "security-emergency", "social-services-nonprofit")),
+    "trades": ("Trades, Construction & Manufacturing", ("skilled-trades", "construction", "manufacturing-production",
+                                                        "cleaning-maintenance")),
+    "energy-environment": ("Energy, Mining & Environment", ("energy-mining", "agriculture-environment")),
     "service": ("Retail, Hospitality & Customer Service", ("retail", "hospitality-food", "customer-service")),
     "logistics": ("Logistics & Transportation", ("logistics-warehouse-transport",)),
     "other": ("Other", ("other",)),
@@ -34,9 +44,25 @@ INDUSTRIES: dict[str, tuple[str, tuple[str, ...]]] = {
 
 def fields_for(value: str) -> list[str]:
     """Industry id -> its detailed fields; a detailed field id -> itself."""
+    if value == "business-finance":                      # an industry that was split in two
+        return fields_for("banking-finance") + fields_for("business-office")
     if value in INDUSTRIES:
         return list(INDUSTRIES[value][1])
-    return [value] if value else []
+    return current_fields([value]) if value else []
+
+
+# The smallest and largest value that makes sense, and whether it is a whole number.
+_RANGE = {"min_pay": (0.01, 10_000_000, False), "min_score": (0, 100, False), "term_length": (1, 36, True),
+          "posted_within_days": (1, 3650, True), "limit": (1, 10_000_000, True)}
+MONEY = tuple(c for c in _CODES.split("|") if c not in ("CDN", "RMB"))
+_ONE_OF = {"seniority": SENIORITIES, "job_type": JOB_TYPES, "work_mode": WORK_MODES}
+
+
+def _is_date(v) -> bool:
+    try:
+        return bool(date.fromisoformat(str(v)))
+    except ValueError:
+        return False
 
 
 @dataclass
@@ -47,9 +73,11 @@ class SearchParams:
     field: str = ""
     job_type: str = ""
     seniority: str = ""
-    location: str = ""             # city, province code/name, or "remote"
+    location: str = ""             # city, state or province, country, or "remote"
+    country: str = ""
     work_mode: str = ""
     min_pay: float | None = None   # annual or hourly (<300 = hourly)
+    currency: str = ""             # of min_pay; empty: the currency of the country searched
     licence: str = ""              # show jobs that ask for a licence I have
     term: str = ""                 # e.g. "May 2027"
     term_length: int | None = None
@@ -64,6 +92,7 @@ class SearchParams:
 
     @classmethod
     def from_dict(cls, d: dict) -> "SearchParams":
+        """Values come from web addresses and saved searches: one that makes no sense is left out, never an error."""
         names = {f.name for f in dc_fields(cls)}
         clean = {}
         for k, v in (d or {}).items():
@@ -71,10 +100,23 @@ class SearchParams:
                 continue
             if k == "skills" and isinstance(v, str):
                 v = [s.strip() for s in v.split(",") if s.strip()]
-            if k in ("min_pay", "min_score") and v != "":
-                v = float(v)
-            if k in ("term_length", "posted_within_days", "limit") and v != "":
-                v = int(v)
+            if k in _RANGE:
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    continue
+                low, high, whole = _RANGE[k]
+                if not low <= v <= high:                                # also drops "nan"
+                    continue
+                v = int(v) if whole else v
+            if k in _ONE_OF and v not in _ONE_OF[k] or k == "deadline_before" and not _is_date(v):
+                continue
+            if k == "country":
+                v = country_name(str(v))
+            if k == "currency":
+                v = str(v).upper() if str(v).upper() in MONEY else None
+            if not v and k in ("country", "currency"):
+                continue
             if k in ("grad_only", "include_flagged", "include_dropped") and isinstance(v, str):
                 v = v.lower() in ("1", "true", "on", "yes")
             clean[k] = v
@@ -83,7 +125,7 @@ class SearchParams:
     def is_blank(self) -> bool:
         base = SearchParams()
         return all(getattr(self, f.name) == getattr(base, f.name) for f in dc_fields(self)
-                   if f.name not in ("limit", "include_flagged", "include_dropped"))
+                   if f.name not in ("limit", "include_flagged", "include_dropped", "currency"))
 
     def to_dict(self) -> dict:
         return {k: v for k, v in asdict(self).items() if v not in (None, "", [], False) or k == "grad_only"}
@@ -124,6 +166,9 @@ def place_in(text: str) -> tuple[str, str]:
     from .classify import PROV_LOOKUP
     from .geo import coords
     words = norm(text).split()
+    for i in range(len(words) - 1, 0, -1):               # "nurse in new delhi": anywhere in the world, but only after in, at or near
+        if words[i - 1] in ("in", "at", "near") and i > 1 and _loc_kind(" ".join(words[i:]))[0] in ("country", "province", "known"):
+            return " ".join(words[: i - 1]), " ".join(words[i:])
     for n in (3, 2, 1):
         if len(words) > n:
             place = " ".join(words[-n:])
@@ -136,20 +181,131 @@ def place_in(text: str) -> tuple[str, str]:
     return text, ""
 
 
-_COUNTRYWIDE = {"canada", "ca", "anywhere", "anywhere in canada", "all", "any", "everywhere"}
+_ANYWHERE = {"anywhere", "all", "any", "everywhere", "worldwide", "world", "global"}
 
 
 def _loc_kind(loc: str) -> tuple[str, str]:
-    """('any'|'remote'|'province'|'city', value) for a typed location."""
+    """('any'|'remote'|'country'|'province'|'known'|'city', value) for a typed location. `known`: a city on the world list."""
     from .classify import PROV_LOOKUP
     t = norm(loc)
-    if not t or t in _COUNTRYWIDE:
+    if not t or t in _ANYWHERE:
         return "any", ""
-    if t == "remote":
-        return "remote", ""
+    t = t.removeprefix("anywhere in ")
+    away = re.sub(r"^(remote|work from home)\b( in)?\s*|\s*\bremote$", "", t)
+    if away != t:
+        return "remote", country_name(away) or ""
+    if t != "georgia" and country_name(t, codes=t == "ca"):
+        return "country", country_name(t)
+    t = t.removesuffix(" canada")
     if t in PROV_LOOKUP:
         return "province", PROV_LOOKUP[t]
-    return "city", loc.strip()
+    if t in STATE_LOOKUP and t not in ("new york", "washington"):       # those two are cities first
+        return "province", STATE_LOOKUP[t]
+    if len(t) == 2 and loc.strip().isupper() and t.upper() in US_STATES:
+        return "province", t.upper()
+    return "known" if find_city([loc.split(",")[0].strip()]) else "city", loc.strip()
+
+
+_TORONTO = {"toronto", "etobicoke", "scarborough", "north york"}
+_AREAS = {"toronto": _TORONTO, **dict.fromkeys(("gta", "greater toronto area", "greater toronto"), _TORONTO | {
+    "mississauga", "brampton", "markham", "vaughan", "concord", "richmond hill", "oakville", "burlington", "milton", "ajax", "pickering",
+    "whitby", "oshawa", "newmarket", "aurora", "caledon", "bolton", "stouffville", "georgetown"})}
+
+
+def _city_test(typed: str):
+    """Does a job have a place in the typed city? "Montréal" is "Montreal", "Bombay" is "Mumbai", "York" isn't "North York" or
+    "New York", "London, UK" isn't London, Ontario, and every place a posting lists counts, not only the first."""
+    from .classify import CITIES, CITY_NAMES, PROV_LOOKUP
+    words, code, land = norm(typed).split(), None, None
+    for n in (4, 3, 2, 1):
+        end = " ".join(words[-n:])
+        if len(words) <= n:
+            continue
+        if country_name(end, codes=False) and not (land or end == "georgia"):
+            words, land = words[:-n], country_name(end)
+        if " ".join(words[-n:]) in PROV_LOOKUP and len(words) > n and land in (None, "Canada"):
+            words, code, land = words[:-n], PROV_LOOKUP[" ".join(words[-n:])], "Canada"
+            break
+    if not code and ("," in typed or land == "United States" or re.search(r"\s[A-Z]{2}$", typed.strip())):
+        c, st, ld = read_place(typed)
+        if ld and (st or ld != land):
+            code, land = (st if ld == "United States" else None), ld
+            words = norm(c or typed.split(",")[0]).split()
+    city = " ".join(words)
+    city = CITY_NAMES.get(city, city)
+    known = [norm(c.name) for c in cities(city)[:1]]
+    wanted = {"new york" if w == "new york city" else w for w in (_AREAS.get(city, {city}) if land in (None, "Canada") else {city}) | set(known)}
+    started = len(city) >= 3 and city not in CITIES and city not in _AREAS and not known        # "vanc": still typing
+
+    def fits(region, country) -> bool:
+        return (not code or region in (None, code)) and (not land or country in (None, land))
+
+    def test(j: dict) -> bool:
+        places = places_of(j)
+        if any(c and fits(region, country) and (c in wanted or started and c.startswith(city)) for c, region, country in places):
+            return True
+        if city in ("new york", "washington") and not code and any(region == STATE_LOOKUP[city] for _c, region, _l in places):
+            return True
+        if any(c for c, _r, _l in places):
+            return False
+        raw = f" {norm(j.get('location_raw'))} "                                       # a place that couldn't be read
+        return fits(places[0][1], places[0][2]) and any(f" {w} " in raw for w in wanted)
+    return test
+
+
+def refine(rows: list[dict], p: SearchParams) -> list[dict]:
+    """The filters that need more than a plain comparison. Every list goes through here, so a filter means the same everywhere.
+    A filter keeps only jobs that are known to pass it: a job that doesn't state its pay doesn't pay "at least $30"."""
+    tests = []
+    kind, val = _loc_kind(p.location) if p.location else ("any", "")
+    land = p.country or (val if kind in ("country", "remote") else "")
+    if land:
+        tests.append(lambda j: any(x[2] == land for x in places_of(j)))
+    if kind == "province":
+        tests.append(lambda j: any(x[1] == val for x in places_of(j)))
+    elif kind in ("city", "known"):
+        tests.append(_city_test(val))
+    if p.min_pay:
+        floor, money = _pay_floor(p.min_pay), pay_currency_of(p)
+        tests.append(lambda j: (j.get("pay_currency") or "CAD") == money and yearly_pay(j) >= floor)
+    if p.term or p.term_length:                            # work terms are for co-op students and interns
+        tests.append(lambda j: j.get("job_type") in ("co-op", "internship"))
+    if p.term:
+        term = parse_term(p.term)
+        tests.append(lambda j: bool(term) and j.get("term_start") in (None, term))
+    if p.term_length:
+        tests.append(lambda j: not j.get("term_lengths") or p.term_length in j["term_lengths"])
+    if p.licence:
+        ids = canonical_credentials([p.licence])
+        typed = norm(p.licence)
+        tests.append(lambda j: any(c.get("name") in ids or contains_phrase(norm(c.get("name")), typed)
+                                   for c in j.get("credentials") or [] if isinstance(c, dict)))
+    if p.company:                                          # "TD" is TD Bank, not every "Ltd"
+        rx = re.compile(r"(?<!\w)" + re.escape(norm(p.company)))
+        tests.append(lambda j: bool(rx.search(norm(j.get("company")))))
+    return [j for j in rows if all(t(j) for t in tests)] if tests else rows
+
+
+def pay_currency_of(p: SearchParams) -> str:
+    """The currency "minimum pay" is in: the one picked, else that of the country searched, else Canadian dollars."""
+    kind, val = _loc_kind(p.location) if p.location else ("any", "")
+    land = p.country or (val if kind in ("country", "remote") else "United States" if kind == "province" and val in US_STATES else "")
+    return p.currency or CURRENCY.get(land, "CAD")
+
+
+# Rough worth of one unit in US dollars. Only orders a list by pay across currencies; no amount shown or filtered uses it.
+_WORTH = {"USD": 1, "CAD": .72, "EUR": 1.08, "GBP": 1.27, "AUD": .65, "NZD": .6, "SGD": .75, "HKD": .128, "CHF": 1.13, "JPY": .0067, "CNY": .14, "INR": .012,
+          "KRW": .00073, "TWD": .031, "SEK": .095, "NOK": .093, "DKK": .145, "PLN": .25, "CZK": .043, "HUF": .0027, "RON": .22, "ILS": .27, "AED": .272,
+          "SAR": .267, "QAR": .275, "BRL": .18, "MXN": .055, "ZAR": .054, "TRY": .03, "PHP": .0175, "MYR": .22, "THB": .028, "IDR": .000063, "VND": .00004}
+
+
+def pay_rank(j: dict) -> float:
+    return yearly_pay(j) * _WORTH.get(j.get("pay_currency") or "CAD", 0)
+
+
+def yearly_pay(j: dict) -> float:
+    """The most a job pays, per year, so hourly and yearly pay can be compared. 0 when it isn't stated."""
+    return annualize(j.get("pay_max") or j.get("pay_min"), j.get("pay_period")) or 0.0
 
 
 def _overlay_profile(profile: Profile, p: SearchParams) -> Profile:
@@ -170,15 +326,19 @@ def _overlay_profile(profile: Profile, p: SearchParams) -> Profile:
         d["work_mode"] = [p.work_mode]
     if p.location:
         kind, val = _loc_kind(p.location)
+        d["countries"] = []                      # refine() limits to the place that was typed
         if kind == "remote":
             d["work_mode"] = ["remote"]
-        elif kind in ("any", "province"):        # the SQL filter already limits to the province
             d["anywhere_in_canada"] = True
-        else:
+        elif kind in ("any", "province", "country"):        # the SQL filter already limits to the province
+            d["anywhere_in_canada"] = True
+        else:                                    # refine() limits to the city, with every place a posting lists
             d["preferred_locations"] = [val]
-            d["anywhere_in_canada"] = False
+            d["anywhere_in_canada"] = True
+    if p.country:
+        d["countries"], d["anywhere_in_canada"] = [p.country], True
     if p.min_pay:
-        d["min_pay"] = {"amount": p.min_pay, "period": "hour" if p.min_pay < 300 else "year"}
+        d["min_pay"] = {"currency": pay_currency_of(p), "amount": p.min_pay, "period": "hour" if p.min_pay < 300 else "year"}
     if p.term:
         d["student_info"] = {**(d.get("student_info") or {}), "eligible_terms": [p.term]}
     if p.term_length:
@@ -221,10 +381,8 @@ def posted_when(j: dict) -> tuple[bool, str]:
 
 
 def _sql_filter(p: SearchParams) -> tuple[str, list]:
+    """What the database can compare by itself; refine() does the rest."""
     where, args = ["j.status='open'"], []
-    if p.company:
-        where.append("(j.company LIKE ? OR j.company_key LIKE ?)")
-        args += [f"%{p.company}%", f"%{norm(p.company).replace(' ', '-')}%"]
     if p.field:
         fl = fields_for(p.field)
         where.append(f"j.field IN ({','.join('?' * len(fl))})")
@@ -238,18 +396,13 @@ def _sql_filter(p: SearchParams) -> tuple[str, list]:
     if p.work_mode:
         where.append("j.work_mode=?")
         args.append(p.work_mode)
-    kind, val = _loc_kind(p.location) if p.location else ("any", "")
-    if kind == "remote":
+    if p.location and _loc_kind(p.location)[0] == "remote":
         where.append("j.work_mode='remote'")
-    elif kind == "province":
-        where.append("j.province=?")
-        args.append(val)
-    elif kind == "city":
-        where.append("(j.city LIKE ? OR j.province=? OR j.location_raw LIKE ?)")
-        args += [f"%{val.split(',')[0]}%", val.upper()[:2] if len(val) <= 3 else "--", f"%{val}%"]
-    if p.licence:
-        where.append("j.credentials_json LIKE ?")
-        args.append(f"%{p.licence}%")
+    kind, val = _loc_kind(p.location) if p.location else ("any", "")
+    land = p.country or (val if kind in ("country", "remote") else "")
+    if land:                                             # a rough cut; refine() reads every place
+        where.append("(j.country=? OR j.locations_json LIKE ? OR j.locations_json LIKE '%, __\"%')")
+        args += [land, f"%{land}%"]
     if p.grad_only:
         where.append("(j.grad_eligibility='grad_ok' OR (j.job_type NOT IN ('co-op','internship')))")
     if p.posted_within_days:
@@ -295,42 +448,75 @@ def _with_place(p: SearchParams) -> SearchParams:
     return p
 
 
-def stored_list(db: DB, profile: Profile, p: SearchParams) -> list[dict]:
-    """Every open job with the score saved for this person. Reads no descriptions, so it is quick for the whole list."""
+# What a list needs to filter and sort. A page then loads the rest for the 20 jobs it shows, with fill().
+_LIST = ("id company title location_raw city province country locations_json work_mode job_type seniority field term_start term_lengths_json"
+         " posted_at posted_ts first_posted first_seen last_seen deadline pay_min pay_max pay_period pay_currency status").split()
+
+
+def _columns(p: SearchParams, light: bool) -> str:
+    if not light:
+        return "j.*"
+    more = (["keywords_json"] if p.keywords else []) + (["credentials_json"] if p.licence else [])
+    return ", ".join("j." + c for c in _LIST + more)
+
+
+def fill(db: DB, rows: list[dict]) -> list[dict]:
+    """The remaining details of a page of jobs."""
+    if rows:
+        full = {r["id"]: r for r in db.q(f"SELECT * FROM jobs WHERE id IN ({','.join('?' * len(rows))})", [r["id"] for r in rows])}
+        for r in rows:
+            r.update({k: v for k, v in full.get(r["id"], {}).items() if k not in r})
+    return rows
+
+
+def stored_list(db: DB, profile: Profile, p: SearchParams, closed_too: bool = False, light: bool = False) -> list[dict]:
+    """Every open job with the score saved for this person. Reads no descriptions, so it is quick for the whole list.
+    `closed_too`: a job someone applied to or saved stays on their list after the employer takes it down."""
     p = _with_place(p)
     where, args = _sql_filter(p)
+    if closed_too:
+        where = where.replace("j.status='open'", "(j.status='open' OR a.job_id IS NOT NULL OR m.liked=1)", 1)
     if p.min_score is not None:
         where += " AND pj.score>=?"
         args.append(p.min_score)
     if p.status:
         where += " AND COALESCE(a.status,'new')=?"
         args.append(p.status)
-    rows = db.q(f"SELECT j.*, {REPOSTED} AS reposted, pj.score, pj.matched_json, pj.missing_json, COALESCE(pj.flagged,0) AS flagged,"
+    rows = db.q(f"SELECT {_columns(p, light)}, {REPOSTED} AS reposted, pj.score, pj.matched_json, pj.missing_json, COALESCE(pj.flagged,0) AS flagged,"
                 " pj.flag_reasons_json, pj.breakdown_json, pj.drop_reason, a.status AS app_status FROM jobs j"
                 " LEFT JOIN profile_jobs pj ON pj.job_id=j.id AND pj.profile_id=?"
-                f" LEFT JOIN applications a ON a.job_id=j.id AND a.profile_id=? WHERE {where}"
-                " ORDER BY COALESCE(pj.score,0) DESC", [profile.id, profile.id, *args])
-    return _has_words(rows, p)[: p.limit]
+                " LEFT JOIN applications a ON a.job_id=j.id AND a.profile_id=?"
+                f" LEFT JOIN job_marks m ON m.job_id=j.id AND m.profile_id=? WHERE {where}"
+                " ORDER BY COALESCE(pj.score,0) DESC", [profile.id, profile.id, profile.id, *args])
+    return refine(_has_words(rows, p), p)[: p.limit]
 
 
-def search(db: DB, settings, profile: Profile | None, params: SearchParams | None = None) -> list[dict]:
+def search(db: DB, settings, profile: Profile | None, params: SearchParams | None = None, light: bool = False) -> list[dict]:
     p = _with_place(params or SearchParams())
     if profile is not None and p.is_blank() and not p.include_dropped:
         return default_list(db, profile, p)
     where, args = _sql_filter(p)
     if profile is not None:
+        mine = [] if p.country or p.location else [c for c in profile.data.get("countries") or []]
+        if mine:                                          # jobs in other countries can't match: don't read them all
+            where += f" AND (j.country IN ({','.join('?' * len(mine))})" + " OR j.locations_json LIKE ?" * len(mine) + ")"
+            args += [*mine, *(f"%{c}%" for c in mine)]
         sql = (f"SELECT j.*, {REPOSTED} AS reposted, a.status AS app_status FROM jobs j LEFT JOIN applications a"
                f" ON a.job_id=j.id AND a.profile_id=? WHERE {where}")
         rows = db.q(sql, [profile.id, *args])
         matcher = ProfileMatcher(_overlay_profile(profile, p), settings)
     else:
-        rows = db.q(f"SELECT j.*, {REPOSTED} AS reposted, NULL AS app_status FROM jobs j WHERE {where}", args)
+        scored = p.keywords or p.skills or p.min_score is not None
+        rows = db.q(f"SELECT {_columns(p, light and not scored)}, {REPOSTED} AS reposted, NULL AS app_status FROM jobs j WHERE {where}", args)
         terms = [p.keywords] if p.keywords else []
         matcher = ProfileMatcher(None, settings, keyword_mode_terms=terms + list(p.skills))
-        if p.location and _loc_kind(p.location)[0] == "city":
-            matcher.prefs = [p.location]
+    rows = refine(_has_words(rows, p), p)
+    if profile is None and not (p.keywords or p.skills) and p.min_score is None:           # nothing to score by
+        for j in rows:
+            j.update(score=0, matched=[], missing=[], flagged=False, flag_reasons=[], drop_reason=None, breakdown={})
+        return sorted(rows, key=_neg_date)[: p.limit]
     out = []
-    for j in _has_words(rows, p):
+    for j in rows:
         if p.status and (j.get("app_status") or "new") != p.status:
             continue
         res = matcher.evaluate(j, read_jd(j))
@@ -356,9 +542,10 @@ def _neg_date(r: dict) -> str:
 
 
 def default_list(db: DB, profile: Profile, p: SearchParams | None = None, flagged: bool | None = None) -> list[dict]:
-    p = p or SearchParams()
-    where = ["pj.profile_id=?", "pj.kept=1", "j.status='open'"]
-    args: list = [profile.id]
+    p = _with_place(p or SearchParams())
+    sql_where, sql_args = _sql_filter(p)
+    where = ["pj.profile_id=?", "pj.kept=1", sql_where]
+    args: list = [profile.id, *sql_args]
     if flagged is True:
         where.append("pj.flagged=1")
     elif flagged is False or not p.include_flagged:
@@ -374,5 +561,5 @@ def default_list(db: DB, profile: Profile, p: SearchParams | None = None, flagge
            " JOIN profile_jobs pj ON pj.job_id=j.id"
            " LEFT JOIN applications a ON a.job_id=j.id AND a.profile_id=pj.profile_id"
            f" WHERE {' AND '.join(where)}"
-           " ORDER BY pj.score DESC, COALESCE(j.posted_at, substr(j.first_seen,1,10)) DESC LIMIT ?")
-    return db.q(sql, [*args, p.limit])
+           " ORDER BY pj.score DESC, COALESCE(j.posted_at, substr(j.first_seen,1,10)) DESC")
+    return refine(_has_words(db.q(sql, args), p), p)[: p.limit]

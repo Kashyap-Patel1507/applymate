@@ -4,7 +4,7 @@
     {{ logo(j.company, 'lg') }}
     <div class="ph-text">
       <h1>{{ j.title }}</h1>
-      <p class="ph-sub"><b>{{ j.company }}</b> · {{ location(j) or 'Canada' }} · {{ j | money or 'Pay not listed' }}</p>
+      <p class="ph-sub"><b>{{ j.company }}</b> · {{ location(j) or 'Location not stated' }} · {{ j | money or 'Pay not listed' }}</p>
       <p class="ph-sub muted">{{ j | posted }}{% if j | posted_more %} ({{ j | posted_more }}){% endif %}{% set ck = checked(j.id) %}{% if ck %} · <span class="{{ 'ok' if ck.recent else 'soon' }}">{{ '✓ on the employer\'s site ' ~ ck.day if ck.recent else 'last confirmed ' ~ ck.day }}</span>{% endif %}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
       <p>{{ job_meta(j) }}</p>
     </div>

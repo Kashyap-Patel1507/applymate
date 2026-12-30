@@ -16,6 +16,7 @@ import io
 import json
 import re
 import secrets
+import time
 import zipfile
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -36,7 +37,7 @@ from ..docs.kit import linkedin_link
 from ..logging_setup import get_logger
 from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_profile,
                         list_profiles, load_profile)
-from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, restamped, search, stored_list
+from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, fill, pay_currency_of, pay_rank, restamped, search, stored_list, MONEY
 from ..store import read_jd
 from .. import connectors, copilot
 from ..autoapply import answers as app_answers
@@ -46,7 +47,8 @@ from ..autoapply.service import BUSY, CantApply, Service, available
 from ..tracker import (STATUSES, TrackerError, applications_by_company, closing_soon, list_by_status,
                        marks, record_submission, set_mark,
                        set_status, stats)
-from ..util import now_iso
+from ..util import now_iso, today
+from ..world import COUNTRIES, country_list
 from . import auth, md, profile_form
 from .ratelimit import RateLimiter
 
@@ -78,6 +80,8 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     env = templates.env
     env.globals.update(STATUSES=STATUSES, JOB_TYPES=JOB_TYPES, SENIORITIES=SENIORITIES,
                        FIELDS=fields, INDUSTRIES=INDUSTRIES, login_required=secure)
+    env.globals.update(COUNTRIES=COUNTRIES, MONEY=MONEY, pay_currency_of=pay_currency_of)
+    env.globals["job_countries"] = lambda: job_countries(db)
     env.filters["md"] = md.render
     env.filters["money"] = _money
     env.filters["fromjson"] = lambda s: json.loads(s) if isinstance(s, str) and s else (s or [])
@@ -279,14 +283,14 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
                linkedin: str = Form(""), target_titles: str = Form(""), skills: str = Form(""),
                fields_sel: list[str] = Form([]), job_types: list[str] = Form([]),
                seniority: list[str] = Form([]), certifications_licences: str = Form(""),
-               anywhere: str = Form(""), master_yaml: str = Form(""), resume_token: str = Form("")):
+               anywhere: str = Form(""), countries: str = Form(""), master_yaml: str = Form(""), resume_token: str = Form("")):
         check_post(request, csrf)
         if not limiter.allow(f"signup:{client_ip(request)}", limit=5, window=3600):
             raise HTTPException(429, "Too many sign-ups from your network. Try again later.")
         if not allow_signup:
             raise HTTPException(403, "sign-ups are closed on this server")
         username = username.strip().lower()
-        keep = {"name": name, "email": email, "city": city, "linkedin": linkedin, "target_titles": target_titles, "skills": skills,
+        keep = {"name": name, "email": email, "city": city, "countries": countries, "linkedin": linkedin, "target_titles": target_titles, "skills": skills,
                 "certifications_licences": certifications_licences, "fields": fields_sel,
                 "master_yaml": master_yaml, "username": username, "resume_token": resume_token}
         problem = None
@@ -302,13 +306,16 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
             problem = "Enter your full name."
         elif not linkedin_link(linkedin):
             problem = LINKEDIN_HELP
+        elif country_list(countries)[1]:
+            problem = f"“{country_list(countries)[1][0][:60]}” isn't a country ApplyMate knows. Check the spelling."
         if problem:
             return signup_form(request, keep, error=problem, status=400)
         split = lambda v: [x.strip() for x in v.split(",") if x.strip()]
         data = {"target_titles": split(target_titles), "skills": split(skills),
                 "fields": [f for f in fields_sel if f in fields], "job_types": job_types or None,
                 "seniority": seniority or None, "certifications_licences": split(certifications_licences),
-                "preferred_locations": [city] if city else None, "anywhere_in_canada": bool(anywhere) or not city}
+                "preferred_locations": [city] if city else None, "anywhere_in_canada": bool(anywhere) or not city,
+                "countries": country_list(countries)[0]}
         master = None
         if master_yaml:
             try:
@@ -348,7 +355,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         q = dict(request.query_params)
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
         params.limit = NO_LIMIT
-        rows = search(db, settings, None, params)
+        rows = search(db, settings, None, params, light=True)
         if q.get("hide_reposts"):
             rows = [r for r in rows if not r["reposted"]]
         sort = q.get("sort", "posted")
@@ -360,7 +367,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
             page = min(max(1, int(q.get("page", 1))), pages)
         except ValueError:
             page = 1
-        rows = rows[(page - 1) * per_page: page * per_page]
+        rows = fill(db, rows[(page - 1) * per_page: page * per_page])
         try:
             sel = int(q.get("sel") or 0)
         except ValueError:
@@ -388,11 +395,13 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
                     "from": dates(job_month(e.get("start"))), "to": dates(job_month(e.get("end") or e.get("date")))}
                    for e in p.master_resume().get("education") or [] if isinstance(e, dict)]
         return {"jobs_done": jobs, "schools": schools, "linkedin": (connectors.read_master(p).get("contact") or {}).get("linkedin") or "",
-                "resume_prompt": p.resume_prompt()}
+                "resume_prompt": p.resume_prompt(), "resume_rules": p.get("resume_rules") or {},
+                "extra_skills": ", ".join(s for v in (connectors.read_master(p).get("confirmed_skills") or {}).values() for s in v)}
 
     @app.post("/p/{pid}/resume-settings")
     def save_resume_settings(request: Request, pid: str, csrf: str = Form(None), linkedin: str = Form(""),
-                             resume_prompt: str = Form("")):
+                             resume_prompt: str = Form(""), style: str = Form(None), earliest_start: str = Form(None),
+                             extra_skills: str = Form(None)):
         """The LinkedIn link every resume carries, and the person's own instructions for their documents."""
         check_post(request, csrf)
         p = profile_for(request, pid)
@@ -403,6 +412,22 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         if (master.get("contact") or {}).get("linkedin") != link:
             master["contact"] = {**(master.get("contact") or {}), "linkedin": link}
             connectors.write_master(p, master)
+        if extra_skills is not None:
+            typed = list(dict.fromkeys(x.strip()[:60] for x in re.split(r"[,\n]", extra_skills) if x.strip()))[:200]
+            groups = {g: [s for s in v if s in typed] for g, v in (master.get("confirmed_skills") or {}).items()}
+            new = [s for s in typed if not any(s in v for v in groups.values())]
+            groups = {g: v for g, v in ({**groups, "More": [*groups.get("More", []), *new]}).items() if v}
+            if groups != (master.get("confirmed_skills") or {}):
+                master["confirmed_skills"] = groups
+                connectors.write_master(p, master)
+        rules = dict(p.get("resume_rules") or {})
+        if style in ("standard", "centered"):
+            rules["style"] = style
+        if earliest_start is not None:
+            rules["earliest_start"] = earliest_start if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", earliest_start) else ""
+        if rules != (p.get("resume_rules") or {}):
+            p.data["resume_rules"] = rules
+            p.save()
         p.path("resume_prompt.md").write_text(resume_prompt.replace("\r\n", "\n")[:8000], encoding="utf-8")
         return RedirectResponse(f"/p/{pid}/profile?linkedin=ok#resume-settings", 303)
 
@@ -526,7 +551,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
         params.limit = NO_LIMIT                    # sorted and split into pages later; cutting here would hide new jobs
         if tab in ("all", "liked", "applied", "hidden"):   # every open posting, scored for this profile
-            rows = stored_list(db, p, params)
+            rows = stored_list(db, p, params, closed_too=tab in ("liked", "applied"), light=True)
         elif tab == "flagged":
             rows = default_list(db, p, params, flagged=True)
         elif params.is_blank():
@@ -586,8 +611,9 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         q = dict(request.query_params)
         tab = q.get("tab") if q.get("tab") in TABS else "matches"
         rows, params = _jobs_rows(p, q, tab)
-        rows = _sort(rows, q.get("sort", "score"), q.get("dir", "desc"))
-        if params.keywords and q.get("sort", "score") == "score":      # a job named what was typed comes before one that mentions it
+        sort = q.get("sort") if q.get("sort") in SORT_KEYS else "score"
+        rows = _sort(rows, sort, q.get("dir", "asc" if sort in ("deadline", "company", "title") else "desc"))
+        if params.keywords and sort == "score":      # a job named what was typed comes before one that mentions it
             rows.sort(key=lambda r: not r.get("in_title"))
         total = len(rows)
         per_page = 20
@@ -596,24 +622,25 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
             page = min(max(1, int(q.get("page", 1))), pages)
         except ValueError:
             page = 1
-        rows = rows[(page - 1) * per_page: page * per_page]
+        rows = fill(db, rows[(page - 1) * per_page: page * per_page])
         try:
             sel = int(q.get("sel") or 0)
         except ValueError:
             sel = 0
         pane = pane_ctx(p, sel) if sel else None
-        mk = db.one("SELECT SUM(liked) l, SUM(hidden) h FROM job_marks WHERE profile_id=?", (p.id,))
+        mk = db.one("SELECT SUM(m.liked) l, SUM(m.hidden AND j.status='open') h FROM job_marks m JOIN jobs j ON j.id=m.job_id WHERE m.profile_id=?", (p.id,))
         counts = {
             "matches": db.one("SELECT COUNT(*) n FROM profile_jobs pj JOIN jobs j ON j.id=pj.job_id"
                               " LEFT JOIN job_marks m ON m.job_id=j.id AND m.profile_id=pj.profile_id"
                               " WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=0 AND j.status='open'"
                               " AND COALESCE(m.hidden,0)=0", (p.id,))["n"],
-            "all": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"],
+            "all": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"] - (mk["h"] or 0),
             "liked": mk["l"] or 0, "hidden": mk["h"] or 0,
             "applied": db.one("SELECT COUNT(*) n FROM applications WHERE profile_id=? AND status IN"
                               " ('applied','assessment','interview','offer')", (p.id,))["n"],
             "flagged": db.one("SELECT COUNT(*) n FROM profile_jobs pj JOIN jobs j ON j.id=pj.job_id"
-                              " WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=1 AND j.status='open'",
+                              " LEFT JOIN job_marks m ON m.job_id=j.id AND m.profile_id=pj.profile_id"
+                              " WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=1 AND j.status='open' AND COALESCE(m.hidden,0)=0",
                               (p.id,))["n"],
         }
         return render(request, "jobs.html", {**scan_info(), "p": p, "rows": rows, "params": params, "q": q, "tab": tab,
@@ -871,9 +898,10 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
 
     # ------------------------------------------------------------------ auto apply
     def answers_page(request: Request, p: Profile, note: str = ""):
-        data = app_answers.load(p)
+        data, guess = app_answers.load(p), app_answers.suggestions(p.master_resume())
         return render(request, "answers.html", {
-            "p": p, "groups": app_answers.GROUPS, "a": data["answers"], "guess": app_answers.suggestions(p.master_resume()),
+            "p": p, "a": data["answers"], "guess": guess,
+            "groups": app_answers.groups_for(app_answers.home_country({**guess, **{k: v for k, v in data["answers"].items() if v}})),
             "extra": data["extra"], "pending": data["pending"], "auto_submit": data["auto_submit"],
             "left": app_answers.missing(data), "note": note, "off": available(settings)})
 
@@ -887,12 +915,15 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         check_post(request, form.get("csrf"))
         p = profile_for(request, pid)
         data = app_answers.load(p)
-        for key, q in app_answers.ALL.items():
+        asked = app_answers.groups_for(app_answers.home_country({"country": form.get("country")}))
+        for key, q in {x["key"]: x for _t, _h, qs in asked for x in qs}.items():
             v = str(form.get(key) or "").strip()[:300]
             if v and q["options"] and v not in q["options"]:
                 continue
             data["answers"][key] = v
-        rows = [{"q": str(q)[:600], "a": str(v).strip()[:3000]} for q, v in zip(form.getlist("xq"), form.getlist("xa"))]
+        lands = form.getlist("xc") or [""] * len(form.getlist("xq"))
+        rows = [{"q": str(q)[:600], "a": str(v).strip()[:3000], **({"country": str(c)[:60]} if c else {})}
+                for q, v, c in zip(form.getlist("xq"), form.getlist("xa"), lands)]
         done = [x for x in rows if x["q"] and x["a"]]
         data["extra"] = done[:200]
         data["pending"] = [x for x in data["pending"] if x["q"] not in {d["q"] for d in done}
@@ -1087,7 +1118,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
 
 
 # ---------------------------------------------------------------------- helpers
-FLAGS = {"citizenship_required": "Asks for Canadian citizenship", "pr_required": "Asks for permanent residence or citizenship",
+FLAGS = {"citizenship_required": "Asks for citizenship", "pr_required": "Asks for permanent residence or citizenship",
          "security_clearance": "Asks for a security clearance", "french_required": "Asks for French", "own_vehicle": "Asks for your own vehicle",
          "shift_night": "Has night, evening or rotating shifts", "no_sponsorship": "The employer won't sponsor a work permit",
          "union": "Is a unionized job", "return_to_school": "Is only for students going back to school",
@@ -1107,13 +1138,15 @@ def checked(db: DB, job_id: int) -> dict | None:
 
 
 def _money(r: dict) -> str:
+    code = r.get("pay_currency")
     if r.get("pay_text"):
-        return r["pay_text"]
+        plain = re.search(r"(?<![A-Z])\$", r["pay_text"]) and code and code not in r["pay_text"].upper()      # "$" alone could be any dollar
+        return f"{r['pay_text']} {code}" if plain else r["pay_text"]
     lo, hi, per = r.get("pay_min"), r.get("pay_max"), r.get("pay_period")
     if not lo and not hi:
         return ""
     from ..store import format_pay
-    return format_pay(lo, hi, per)
+    return format_pay(lo, hi, per, code)
 
 
 BREAKDOWN_LABELS = [("skills", "Skills"), ("title", "Role fit"), ("field", "Field"), ("seniority", "Experience level"),
@@ -1203,13 +1236,26 @@ def _ago(d: str | None) -> str:
     return f"{n // 30} months ago"
 
 
+_seen_countries: dict = {}
+
+
+def job_countries(db) -> list[tuple[str, int]]:
+    """Countries with open jobs and how many, most first. Counted again every five minutes."""
+    at, rows = _seen_countries.get(str(db.path), (0.0, []))
+    if time.monotonic() - at > 300 or not at:
+        rows = [(r["country"], r["n"]) for r in db.q("SELECT country, COUNT(*) n FROM jobs WHERE status='open' AND country IS NOT NULL"
+                                                     " GROUP BY 1 ORDER BY 2 DESC")]
+        _seen_countries[str(db.path)] = (time.monotonic(), rows)
+    return rows
+
+
 NO_LIMIT = 1_000_000        # the lists are paged, so every open job must be counted and sorted
 
 SORT_KEYS = {
     "score": lambda r: r.get("score") or 0,
     "posted": lambda r: "{:d}{}".format(*posted_when(r)),        # undated jobs come last
-    "deadline": lambda r: r.get("deadline") or "9999",
-    "pay": lambda r: r.get("pay_max") or r.get("pay_min") or 0,
+    "deadline": lambda r: r["deadline"] if (r.get("deadline") or "") >= today().isoformat() else "9999",     # past ones aren't "closing soon"
+    "pay": pay_rank,
     "company": lambda r: (r.get("company") or "").lower(),
     "title": lambda r: (r.get("title") or "").lower(),
 }

@@ -43,11 +43,11 @@ MAX_LINES = 25
 def job_line(j: dict) -> str:
     score = j.get("score")
     city = ", ".join(x for x in [j.get("city"), j.get("province")] if x) or \
-        ("Remote (Canada)" if j.get("work_mode") == "remote" else (j.get("location_raw") or "Canada"))
+        (f"Remote ({j.get('country') or 'location not stated'})" if j.get("work_mode") == "remote" else (j.get("location_raw") or j.get("country") or "Location not stated"))
     jt = j.get("job_type") or "-"
     if j.get("term_start"):
         jt += f" {j['term_start']}"
-    pay = j.get("pay_text") or format_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_period")) or "pay n/a"
+    pay = j.get("pay_text") or format_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_period"), j.get("pay_currency")) or "pay n/a"
     parts = [f"{score:.0f}" if score is not None else "-", j.get("company") or "", j.get("title") or "", city, jt,
              pay, f"deadline {j['deadline']}" if j.get("deadline") else "no deadline", j.get("apply_url") or ""]
     return " - ".join(parts)

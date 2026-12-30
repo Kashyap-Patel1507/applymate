@@ -3,6 +3,7 @@
 #   label           display name
 #   layout          resume layout family: professional | healthcare | trades | creative | service
 #   title:          phrases matched against the job TITLE (strong signal, weight 3)
+#   also:           more title words, for sorting only (French and very general ones); a precise title wins
 #   body:           phrases matched against the DESCRIPTION (weak signal, weight 1 per distinct hit)
 # Matching is case-insensitive and on word boundaries. Add your own fields or phrases freely;
 # the id (key) is what profiles use in `fields:`.
@@ -12,11 +13,13 @@ fields:
     label: Software & IT
     layout: professional
     title: [software, developer, programmer, full stack, full-stack, frontend, front-end, backend, back-end, web developer, mobile developer, ios, android, devops, site reliability, sre, cloud engineer, platform engineer, qa engineer, quality assurance analyst, test automation, it support, help desk, service desk, desktop support, systems administrator, network administrator, network engineer, database administrator, it analyst, solutions architect, technical support, salesforce developer, sap consultant, application support]
+    also: [technology, network, java, applications support, platform, developpeur, logiciel, informatique, product manager, systems analyst]
     body: [python, java, javascript, typescript, c#, .net, react, angular, node.js, kubernetes, docker, aws, azure, gcp, ci/cd, git, sql, microservices, rest api, linux]
   data-analytics:
     label: Data & Analytics
     layout: professional
     title: [data analyst, data analytics, business intelligence, bi analyst, bi developer, data engineer, analytics engineer, reporting analyst, data scientist, insights analyst, power bi, tableau, statistician, quantitative analyst, data specialist, business analyst]
+    also: [data, analytics, donnees]
     body: [sql, power bi, tableau, excel, python, r, etl, data warehouse, dashboards, statistics, snowflake, databricks, looker]
   ai-ml:
     label: AI / Machine Learning
@@ -26,32 +29,79 @@ fields:
   cybersecurity:
     label: Cybersecurity
     layout: professional
-    title: [security analyst, cyber, cybersecurity, information security, infosec, soc analyst, penetration tester, security engineer, threat, vulnerability, iam analyst, identity and access, grc analyst]
+    title: [pentest, security analyst, cyber, cybersecurity, information security, infosec, soc analyst, penetration tester, security engineer, threat, vulnerability, iam analyst, identity and access, grc analyst]
     body: [siem, splunk, incident response, vulnerability management, penetration testing, iso 27001, nist, soc 2, firewall, threat intelligence]
-  engineering:
-    label: Engineering (Mechanical / Electrical / Civil / Chemical)
+  mechanical-engineering:
+    label: Mechanical Engineering
     layout: professional
-    title: [mechanical engineer, electrical engineer, civil engineer, chemical engineer, structural engineer, process engineer, manufacturing engineer, project engineer, design engineer, controls engineer, hardware engineer, industrial engineer, quality engineer, engineer in training, eit, p.eng, engineering technologist, engineering technician, mechatronics, automotive engineer, aerospace engineer, geotechnical, transportation engineer, environmental engineer, asic, fpga, firmware, embedded]
-    body: [autocad, solidworks, catia, revit, plc, matlab, gd&t, finite element, p.eng, eit, peo, six sigma, lean manufacturing]
+    title: [mechanical engineer, mechanical engineering, mechanical designer, mechanical systems, mechanical technologist, mechanical technician, mechatronics, hvac engineer, hvac designer, piping engineer, thermal engineer, stress engineer, tooling engineer, automotive engineer, vehicle engineer, powertrain engineer]
+    also: [ingenieur mecanique, ingenieure mecanique, ingenieur e mecanique, genie mecanique, stress, hydraulic]
+    body: [solidworks, catia, gd&t, finite element, ansys, creo, autocad, thermodynamics, hvac]
+  electrical-engineering:
+    label: Electrical & Electronics Engineering
+    layout: professional
+    title: [electrical engineer, electrical engineering, electrical designer, electronics engineer, electronics technician, electrical technologist, hardware engineer, firmware engineer, embedded engineer, controls engineer, control engineer, control systems engineer, automation engineer, instrumentation, power systems engineer, protection and control, electro-technician]
+    also: [ingenieur electrique, ingenieure electrique, ingenieur e electrique, genie electrique, controle des trains, systemes de controle, electrical]
+    body: [plc, scada, etap, altium, vhdl, fpga, pcb, matlab, simulink, protection and control]
+  civil-engineering:
+    label: Civil & Structural Engineering
+    layout: professional
+    title: [civil engineer, civil engineering, structural engineer, geotechnical, transportation engineer, highway engineer, water resources, municipal engineer, bridge engineer, traffic engineer, civil technologist, civil designer, land development, bridges]
+    also: [ingenieur civil, genie civil, geotechnique, civil]
+    body: [civil 3d, revit, staad, etabs, geotechnical, stormwater, hydrology]
+  chemical-engineering:
+    label: Chemical & Process Engineering
+    layout: professional
+    title: [chemical engineer, chemical engineering, process engineer, process safety engineer, metallurgist, metallurgical, petroleum engineer, reservoir engineer, materials engineer]
+    also: [genie chimique, ingenieur de procede, ingenieur procedes]
+    body: [aspen hysys, p&id, process simulation, mass balance, hazop]
+  aerospace-aviation:
+    label: Aerospace & Aviation
+    layout: professional
+    title: [aerospace, aerospace engineer, avionics, aircraft, aircraft maintenance, aircraft maintenance engineer, flight test, flight attendant, pilot, preflight, flight operations, airworthiness, flight dispatcher]
+    also: [avionique, prevol, aeronef, aeronautique, flight]
+    body: [transport canada, ame licence, airworthiness, avionics, aircraft, as9100, aerostructures]
+  general-engineering:
+    label: Other Engineering (Industrial, Project, Quality)
+    layout: professional
+    title: [manufacturing engineer, manufacturing engineering, project engineer, design engineer, industrial engineer, industrial engineering, quality engineer, reliability engineer, reliability engineering, systems engineer, engineer in training, eit, p.eng, engineering technologist, engineering technician, field service engineer, environmental engineer, mining engineer, production engineering, commissioning]
+    also: [engineer, engineering, ingenieur, ingenieure, ingenierie, genie]
+    body: [p.eng, eit, peo, six sigma, lean manufacturing, autocad, fmea]
   finance-accounting:
     label: Finance & Accounting
     layout: professional
     title: [accountant, accounting, accounts payable, accounts receivable, bookkeeper, payroll, controller, financial analyst, finance, audit, auditor, tax, treasury, fp&a, cpa, cost accountant, credit analyst, investment analyst, actuarial, actuary]
+    also: [financial, comptable, comptabilite, controleur de gestion, billing, financier, finances, pricing]
     body: [gaap, ifrs, cpa, reconciliation, general ledger, month-end, financial statements, budgeting, forecasting, quickbooks, sap fi, variance analysis]
-  banking-insurance:
-    label: Banking & Insurance
+  banking:
+    label: Banking & Lending
     layout: service
-    title: [teller, banking advisor, financial advisor, personal banker, branch manager, mortgage, underwriter, claims adjuster, claims, insurance advisor, insurance broker, wealth, client service representative, relationship manager, loan officer, investment advisor, financial planner, branch]
-    body: [kyc, aml, mortgage, lending, insurance, underwriting, claims, wealth management, llqp, csc, fp canada]
+    title: [teller, banking advisor, banking associate, personal banker, private banker, personal banking, commercial banking, business banking, private banking, bank manager, mortgage, loan officer, lending, lender, credit adjudicator, banking centre, banking specialist, transaction banking, client advisor, relationship manager, anti-money laundering, aml, kyc]
+    also: [banking, bank, banque, bancaire, conseiller finances personnelles, conseillere finances personnelles, financement automobile, branch, relationship]
+    body: [kyc, aml, mortgage, lending, retail banking, cash handling, credit adjudication, deposit]
+  investments-capital-markets:
+    label: Investments & Capital Markets
+    layout: professional
+    title: [investment banking, capital markets, investment analyst, investment associate, portfolio manager, portfolio management, wealth management, wealth, financial advisor, investment advisor, financial planner, trader, trading, equity research, private equity, asset management, fund accountant, scotiamcleod, investor relations, structured finance, investment specialist]
+    also: [investment, investments, equities, placement, investissement, gestion de patrimoine]
+    body: [csc, cfa, ciro, iiroc, wealth management, securities, portfolio, bloomberg, fp canada, derivatives]
+  insurance:
+    label: Insurance
+    layout: service
+    title: [underwriter, underwriting, claims adjuster, claims, insurance advisor, insurance broker, insurance agent, insurance, actuarial analyst, disability case manager, loss control]
+    also: [assurance de personnes, souscripteur, souscriptrice, indemnisation, sinistres]
+    body: [insurance, underwriting, claims, llqp, ribo, cip, policyholder, reinsurance]
   healthcare-nursing:
     label: Healthcare & Nursing
     layout: healthcare
     title: [registered nurse, rn, registered practical nurse, rpn, nurse practitioner, nurse, nursing, personal support worker, psw, health care aide, clinical nurse, charge nurse, midwife, patient care]
+    also: [lpn, licensed practical nurse, infirmier, infirmiere, prepose aux beneficiaires, operating room, midwifery]
     body: [patient care, cno, bls, acls, clinical, medication administration, charting, triage, nursing, epic, meditech, long-term care, acute care]
   allied-health-pharmacy:
     label: Allied Health & Pharmacy
     layout: healthcare
-    title: [pharmacist, pharmacy assistant, pharmacy technician, physiotherapist, occupational therapist, respiratory therapist, medical laboratory, lab technologist, medical radiation, sonographer, paramedic, dental hygienist, dental assistant, dietitian, speech-language, kinesiologist, optician, medical office, phlebotomist, mlt, mla, rehabilitation assistant, social worker - hospital]
+    title: [nuclear medicine, pharmacist, pharmacy assistant, pharmacy technician, physiotherapist, occupational therapist, respiratory therapist, medical laboratory, lab technologist, medical radiation, sonographer, paramedic, dental hygienist, dental assistant, dietitian, speech-language, kinesiologist, optician, medical office, phlebotomist, mlt, mla, rehabilitation assistant, social worker - hospital]
+    also: [echo technologist, cardiovascular technologist, slp, physical therapist, medical, pharmacy, pharmacien, therapist]
     body: [ocp, pharmacy, prescriptions, patient, clinical, laboratory, specimen, physiotherapy, rehab, cmlto, mrt]
   science-research:
     label: Science & Research
@@ -67,16 +117,19 @@ fields:
     label: Sales & Business Development
     layout: service
     title: [sales, account executive, account manager, business development, sales representative, inside sales, territory manager, sales associate - b2b, bdr, sdr, key account]
+    also: [ventes, representant des ventes, engagement manager, partnerships]
     body: [quota, pipeline, prospecting, crm, salesforce, b2b, territory, negotiation, closing]
   customer-service:
     label: Customer Service
     layout: service
     title: [customer service, customer support, call centre, call center, contact centre, client support, customer experience, customer care, receptionist, service representative, member service]
+    also: [client experience, member experience, member and client, experience client, service a la clientele, customer]
     body: [customer service, inbound calls, resolve inquiries, contact centre, ticketing, zendesk, customer satisfaction]
   human-resources:
     label: Human Resources
     layout: professional
     title: [human resources, hr, recruiter, talent acquisition, people operations, hr generalist, hr coordinator, compensation, benefits, labour relations, payroll and benefits, learning and development]
+    also: [people business partner, employee relations, ressources humaines, recrutement, recruitment, talent]
     body: [chrp, chrl, onboarding, recruitment, employee relations, hris, workday hcm, employment standards]
   legal:
     label: Legal
@@ -87,46 +140,55 @@ fields:
     label: Education & Childcare
     layout: service
     title: [teacher, educator, early childhood, ece, educational assistant, tutor, instructor, professor, lecturer, teaching assistant, childcare, child care, principal, librarian, school]
+    also: [trainer, faculty, teaching, enseignant]
     body: [oct, ontario college of teachers, rece, curriculum, classroom, students, lesson plans, early childhood]
   government-public-service:
     label: Government & Public Service
     layout: professional
     title: [policy analyst, policy advisor, program officer, public servant, government, municipal, by-law, bylaw, clerk, legislative, program analyst, regulatory officer, inspector, ministry, public health]
+    also: [officer, public]
     body: [government of canada, ontario public service, municipality, policy, ministry, public sector, legislation, security clearance]
   skilled-trades:
     label: Skilled Trades & Apprenticeships
     layout: trades
-    title: [electrician, plumber, millwright, welder, carpenter, hvac, refrigeration, mechanic, technician - automotive, automotive technician, apprentice, apprenticeship, journeyperson, journeyman, red seal, pipefitter, sheet metal, tool and die, machinist, cnc, industrial mechanic, heavy equipment, ironworker, gas fitter, lineman, powerline, maintenance technician, boilermaker]
+    title: [electrician, plumber, millwright, welder, carpenter, hvac, refrigeration, mechanic, apprentice, apprenticeship, journeyperson, journeyman, red seal, pipefitter, sheet metal, tool and die, machinist, cnc, industrial mechanic, heavy equipment, ironworker, gas fitter, lineman, powerline, maintenance technician, boilermaker]
+    also: [maintenance, machiniste, tolerie, mecanicien, soudeur, soudure, electricien, painter, technicien, field service technician, millwright mechanic, welding]
     body: [red seal, 309a, 310s, 433a, apprenticeship, journeyperson, trade certificate, gas fitter, wsib, lockout tagout, whmis]
   manufacturing-production:
     label: Manufacturing & Production
     layout: trades
     title: [production worker, production associate, assembler, assembly, machine operator, operator, general labour, general labourer, manufacturing associate, line worker, quality inspector, quality control, packager, plant, production supervisor, team member - production]
+    also: [assembleur, production, manufacturing, fabrication, quality agent, usine]
     body: [assembly line, production, manufacturing, quality control, iso 9001, lean, 5s, shift work, machine operation]
   logistics-warehouse-transport:
     label: Logistics, Warehouse & Transportation
     layout: trades
-    title: [warehouse, forklift, material handler, shipper, receiver, driver, truck driver, az driver, dz driver, delivery, courier, logistics, supply chain, dispatcher, freight, distribution centre, inventory, picker, packer, fulfillment, transport, conductor, locomotive, flight attendant, pilot, ramp agent, baggage]
+    title: [warehouse, forklift, material handler, shipper, receiver, driver, truck driver, az driver, dz driver, delivery, courier, logistics, supply chain, dispatcher, freight, distribution centre, inventory, picker, packer, fulfillment, transport, conductor, locomotive, ramp agent, baggage]
+    also: [chauffeur, sourcing, procurement, buyer, purchasing, approvisionneur, approvisionnement, logistique, achats, acheteur, train]
     body: [forklift, warehouse, shipping, receiving, inventory, logistics, supply chain, az licence, dz licence, dangerous goods, wms]
   retail:
     label: Retail
     layout: service
     title: [retail, sales associate, store associate, cashier, merchandiser, store manager, assistant store manager, department manager, stock, visual merchandiser, key holder, customer service associate, front end, pharmacy cashier]
+    also: [team associate, remodel associate, fresh coach, associe equipe, merchandising, advanced sport, store, caissier, magasin]
     body: [pos, point of sale, merchandising, store, retail, cash handling, inventory, customer service]
   hospitality-food:
     label: Hospitality & Food Service
     layout: service
-    title: [cook, chef, line cook, server, bartender, barista, dishwasher, host, hostess, food service, restaurant, crew member, team member - restaurant, hotel, front desk agent, housekeeper, housekeeping, guest services, banquet, kitchen, food and beverage]
+    title: [cook, chef, line cook, server, bartender, barista, dishwasher, host, hostess, food service, restaurant, crew member, team member - restaurant, hotel, front desk agent, guest services, banquet, kitchen, food and beverage]
+    also: [bakery, deli, hospitality, cuisinier, food]
     body: [food handler, food safety, smart serve, kitchen, restaurant, guest, hospitality, hotel]
   construction:
     label: Construction
     layout: trades
     title: [construction, site supervisor, project coordinator - construction, estimator, superintendent, labourer - construction, concrete, roofer, drywall, framer, surveyor, construction manager, safety officer, heavy equipment operator]
+    also: [estimation, building, chantier, appels d offres]
     body: [construction, site safety, working at heights, ohsa, blueprints, estimating, procore]
   design-creative:
     label: Design & Creative
     layout: creative
     title: [designer, graphic designer, ux, ui, user experience, product designer, art director, illustrator, animator, video editor, photographer, creative, motion designer, 3d artist, game artist, interior designer]
+    also: [design, concepteur]
     body: [figma, adobe, photoshop, illustrator, indesign, after effects, portfolio, user research, prototyping, sketch]
   social-services-nonprofit:
     label: Social Services & Non-Profit
@@ -137,7 +199,50 @@ fields:
     label: Administration & Office
     layout: service
     title: [administrative assistant, admin assistant, office administrator, office manager, executive assistant, data entry, clerk, coordinator, scheduler, records, secretary, office assistant, administrative coordinator]
+    also: [administrative, adjoint administratif, adjointe administrative, office]
     body: [microsoft office, scheduling, calendar, filing, data entry, administrative, correspondence]
+  automotive:
+    label: Automotive & Vehicle Service
+    layout: trades
+    title: [automotive technician, automotive service technician, auto technician, automotive mechanic, mechanic automotive, truck and coach technician, truck technician, heavy duty mechanic, diesel mechanic, diesel technician, service advisor, automotive service advisor, parts advisor, parts technician, auto body, autobody, collision repair, auto detailer, detailer, lube technician, tire technician, automotive sales, vehicle technician, automotive apprentice, vehicle sales, dealership, lot attendant, automotive painter]
+    also: [automotive, vehicle, tire, technician automotive, mecanicien automobile, vehicule, automobile]
+    body: [310s, 310t, 310b, vehicle repair, vehicle diagnostics, dealership, brakes, oem, omvic, automotive]
+  energy-mining:
+    label: Energy, Utilities & Mining
+    layout: trades
+    title: [power engineer, stationary engineer, plant operator, water treatment, wastewater, mining, miner, driller, blaster, wind turbine, solar installer, oil and gas, nuclear operator, geology, energy advisor, field operator, reservoir]
+    also: [energy, mine, nuclear, utilities, energie, drilling]
+    body: [power engineering, 4th class, 3rd class, h2s alive, mining, drilling, turbine, substation, wellsite]
+  project-management:
+    label: Project & Program Management
+    layout: professional
+    title: [project manager, program manager, project coordinator, project management, project planner, project controls, program management, scrum master, pmo, project specialist, project director, project lead]
+    also: [gestionnaire de projet, gestionnaire de projets, gestion de projet, gestion de projets, charge de projet, chargee de projet, gestionnaire de programmes, project, program, projet, projets]
+    body: [pmp, prince2, ms project, primavera, project charter, risk register, stakeholder management]
+  real-estate-property:
+    label: Real Estate & Property
+    layout: service
+    title: [property manager, property administrator, leasing, real estate, facilities manager, building operator, superintendent - residential, tenant, facilities coordinator, building manager, realtor]
+    also: [property, immobilier, facilities, lease]
+    body: [leasing, tenants, property management, real estate, yardi, reco, building systems]
+  security-emergency:
+    label: Security, Police & Emergency
+    layout: service
+    title: [security guard, security officer, firefighter, police, police constable, correctional officer, emergency services, loss prevention, asset protection, emergency management, armed forces, border services, dispatcher - 911]
+    also: [patrol, gardien]
+    body: [security licence, patrol, first aid, emergency response, access control, surveillance, use of force]
+  cleaning-maintenance:
+    label: Cleaning & Building Maintenance
+    layout: trades
+    title: [cleaner, janitor, custodian, housekeeper, housekeeping, building maintenance, general maintenance, maintenance worker, handyman, groundskeeper, landscaper, laundry, environmental services, snow removal, maintenance associate]
+    also: [entretien, concierge, menage]
+    body: [cleaning, sanitation, floor care, janitorial, whmis, disinfecting, groundskeeping]
+  agriculture-environment:
+    label: Agriculture & Environment
+    layout: trades
+    title: [farm, farm worker, greenhouse, agronomist, agronomy, agriculture, agricultural, environmental technician, environmental specialist, environmental consultant, environmental coordinator, forestry, arborist, horticulture, conservation, waste management, sustainability, ecologist, veterinary, animal care]
+    also: [environment, environnement, crop, grain, wildlife]
+    body: [agronomy, crop, livestock, environmental assessment, remediation, forestry, sustainability, pesticide licence]
   other:
     label: Other
     layout: professional

@@ -18,7 +18,7 @@
     <div class="qgrid one">
     {% for x in pending %}
       <label>{{ x.q }} <span class="muted sm">{{ x.company }}</span>
-        <input type="hidden" name="xq" value="{{ x.q }}">
+        <input type="hidden" name="xq" value="{{ x.q }}"><input type="hidden" name="xc" value="{{ x.country or '' }}">
         {% if x.options %}<select name="xa"><option value="">Choose…</option>{% for o in x.options %}<option>{{ o }}</option>{% endfor %}</select>
         {% else %}<textarea name="xa" rows="2" maxlength="3000"></textarea>{% endif %}
       </label>
@@ -47,7 +47,7 @@
   <section class="card">
     <h2>Answers to other questions</h2>
     <p class="muted sm">Clear an answer to remove it.</p>
-    <div class="qgrid one">{% for x in extra %}<label>{{ x.q }}<input type="hidden" name="xq" value="{{ x.q }}"><textarea name="xa" rows="2" maxlength="3000">{{ x.a }}</textarea></label>{% endfor %}</div>
+    <div class="qgrid one">{% for x in extra %}<label>{{ x.q }}{% if x.country %} <span class="muted sm">For jobs in {{ x.country }}</span>{% endif %}<input type="hidden" name="xq" value="{{ x.q }}"><input type="hidden" name="xc" value="{{ x.country or '' }}"><textarea name="xa" rows="2" maxlength="3000">{{ x.a }}</textarea></label>{% endfor %}</div>
   </section>
   {% endif %}
   <section class="card">

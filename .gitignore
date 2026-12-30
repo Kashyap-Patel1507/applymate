@@ -8,7 +8,7 @@ build/
 dist/
 # personal data — never commit
 profiles/
-data/
+/data/
 logs/
 users.yaml
 

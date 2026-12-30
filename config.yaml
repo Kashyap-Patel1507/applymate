@@ -19,18 +19,20 @@ http:
   max_workers: 6                  # parallel hosts (each host is still rate-limited)
 
 fetch:
-  country: Canada
+  countries: []                    # empty: jobs from every country; or a list such as [Canada, United States]
+  new_details_per_pass: 200        # job pages opened per site in one pass; the rest follow in the next passes
   fetch_details_for_new_only: true
   workday:
     page_size: 20
-    max_full_board: 2500          # boards with <= this many Canadian jobs are fetched in full
+    max_full_board: 2500          # boards with <= this many jobs in Canada are fetched in full
     max_keyword_results: 400      # per keyword when a board is too big
   oracle:
     page_size: 25
     max_pages: 60
   html:
     max_detail_pages: 200
-  needs_fixing_after_failures: 3
+  needs_fixing_after_failures: 3   # such a board is then tried once a day
+  unconfirmed_after_days: 14       # hide jobs of a site that can't be read, when last seen this long ago
   watch:                           # `applymate watch`: continuous scanning
     with_dashboard: true           # `applymate serve` starts it too (never on a hosted server)
     every_minutes:                 # time between scans (minimum 5); a longer scan simply repeats

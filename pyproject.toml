@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "applymate"
 version = "0.1.0"
-description = "Find Canadian job openings across employer ATS systems and build tailored, ATS-friendly resumes and cover letters."
+description = "Find job openings worldwide across employer ATS systems and build tailored, ATS-friendly resumes and cover letters."
 requires-python = ">=3.10"
 dependencies = [
   "pyyaml>=6",
@@ -32,10 +32,10 @@ autoapply = ["playwright>=1.40"]
 applymate = "applymate.cli:main"
 
 [tool.setuptools]
-packages = ["applymate", "applymate.adapters", "applymate.docs", "applymate.web"]
+packages = ["applymate", "applymate.adapters", "applymate.docs", "applymate.web", "applymate.autoapply"]
 
 [tool.setuptools.package-data]
-applymate = ["web/templates/*.html", "web/static/*"]
+applymate = ["web/templates/*.html", "web/static/*", "data/*.json", "autoapply/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

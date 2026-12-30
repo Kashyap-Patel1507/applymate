@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import logo %}
+{% from "_macros.html" import logo, field_checks, countries_field %}
 {% set active = 'profile' %}
 {% block title %}{{ p.name }} · Profile{% endblock %}
 {% block body %}
@@ -28,20 +28,22 @@
     <label>Skills <textarea name="skills" rows="3">{{ look.lists.skills }}</textarea></label>
     <label>Licences and certifications you hold <input name="certifications_licences" value="{{ look.lists.certifications_licences }}" placeholder="G licence, First Aid/CPR"></label>
     {% for key, title, choices in [('job_types', 'Job types', JOB_TYPES), ('seniority', 'Experience level', SENIORITIES), ('work_mode', 'Where you work', ['remote', 'hybrid', 'on-site'])] %}
-    <fieldset><legend>{{ title }}</legend>{% for x in choices %}<label class="chk"><input type="checkbox" name="{{ key }}" value="{{ x }}" {{ 'checked' if x in (p.data[key] or []) }}> {{ x | nice }}</label>{% endfor %}</fieldset>
+    <fieldset><legend>{{ title }}{% if key != 'work_mode' %} <span class="muted sm">(none ticked: all)</span>{% endif %}</legend>{% for x in choices %}<label class="chk"><input type="checkbox" name="{{ key }}" value="{{ x }}" {{ 'checked' if x in (p.data[key] or []) }}> {{ x | nice }}</label>{% endfor %}</fieldset>
     {% endfor %}
-    <fieldset><legend>Fields of work</legend>{% for fid, f in FIELDS.items() %}<label class="chk"><input type="checkbox" name="fields" value="{{ fid }}" {{ 'checked' if fid in (p.data.fields or []) }}> {{ f.label or fid }}</label>{% endfor %}</fieldset>
+    <fieldset><legend>Fields of work</legend>{{ field_checks('fields', p.data.fields) }}</fieldset>
     <div class="qgrid">
       <label>Cities you want <input name="preferred_locations" value="{{ look.lists.preferred_locations }}" placeholder="Toronto, Windsor"></label>
       <label>Longest commute in km <input name="max_commute_km" value="{{ p.data.max_commute_km or '' }}" inputmode="numeric"></label>
       <label>Minimum pay <input name="pay" value="{{ '%g' | format(look.pay.amount) if look.pay.amount and look.pay.amount < 100000 else (look.pay.amount | int if look.pay.amount else '') }}" inputmode="decimal"></label>
       <label>Paid per <select name="pay_period"><option value="hour">Hour</option><option value="year" {{ 'selected' if look.pay.period == 'year' }}>Year</option></select></label>
+      <label>Currency <select name="pay_currency">{% for m in MONEY %}<option {{ 'selected' if look.currency == m }}>{{ m }}</option>{% endfor %}</select></label>
       <label>Co-op or intern terms <input name="terms" value="{{ look.terms }}" placeholder="May 2027, September 2027"></label>
       <label>Term lengths in months <input name="lengths" value="{{ look.lengths }}" placeholder="4, 8"></label>
       <label>Companies to watch <input name="watchlist_companies" value="{{ look.lists.watchlist_companies }}"></label>
       <label>Hide jobs that mention <input name="exclude_keywords" value="{{ look.lists.exclude_keywords }}" placeholder="commission only"></label>
     </div>
-    <label class="chk"><input type="checkbox" name="anywhere_in_canada" value="1" {{ 'checked' if p.data.anywhere_in_canada }}> Open to jobs anywhere in Canada</label>
+    {{ countries_field(p.data.countries) }}
+    <label class="chk"><input type="checkbox" name="anywhere_in_canada" value="1" {{ 'checked' if p.data.anywhere_in_canada }}> Open to jobs anywhere in those countries, not only near the places above</label>
     <fieldset><legend>Flag jobs that ask for</legend>{% for k, t in PF.FLAGS %}<label class="chk"><input type="checkbox" name="flags" value="{{ k }}" {{ 'checked' if k in look.flags }}> {{ t }}</label>{% endfor %}</fieldset>
     <fieldset><legend>Alerts</legend>
       <label>Send to <input name="notify_email" type="email" value="{{ look.notify.email or '' }}"></label>
@@ -84,6 +86,15 @@
   <form method="post" action="/p/{{ p.id }}/resume-settings" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>LinkedIn profile link* <input name="linkedin" value="{{ linkedin }}" required placeholder="linkedin.com/in/your-name"></label>
+    <div class="grid2">
+      <label>Resume look <select name="style">
+        <option value="standard">Standard: name on the left, projects by best match</option>
+        <option value="centered" {{ 'selected' if resume_rules.style == 'centered' }}>Centered: summary first, dates on the right</option></select></label>
+      <label>Earliest start <span class="muted">(no resume is built for a job that starts before this month)</span>
+        <input type="month" name="earliest_start" value="{{ resume_rules.earliest_start or '' }}" placeholder="YYYY-MM"></label>
+    </div>
+    <label>Extra skills <span class="muted">(real skills from courses or practice, separated by commas; listed only when a job asks for them)</span>
+      <textarea name="extra_skills" rows="3" maxlength="4000">{{ extra_skills }}</textarea></label>
     <label>My instructions <span class="muted">(what to include, leave out or stress in every resume and cover letter)</span>
       <textarea name="resume_prompt" rows="10" maxlength="8000">{{ resume_prompt }}</textarea></label>
     <div><button class="btn primary">Save</button></div>

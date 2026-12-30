@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from .classify import (SENIORITY_ORDER, TERM_RX, MONTH_NAMES, SEASONS, annualize,
                        canonical_credentials)
 from .geo import distance_km
+from .world import CURRENCY, country_name, places_of
 from .keywords import Keyword, has_term, resume_terms, resume_text
 from .profiles import Profile
 from .util import MONTHS, contains_phrase, norm
@@ -74,6 +75,14 @@ def _pay_floor(min_pay) -> float | None:
     if isinstance(min_pay, dict) and min_pay.get("amount"):
         return annualize(float(min_pay["amount"]), min_pay.get("period") or "year")
     return None
+
+
+def pay_floor_currency(data: dict) -> str:
+    """The currency of the person's minimum pay: the one they chose, else that of the first country they picked."""
+    pay = data.get("min_pay")
+    chosen = pay.get("currency") if isinstance(pay, dict) else None
+    first = next(iter(data.get("countries") or []), None)
+    return chosen or CURRENCY.get(country_name(str(first)) or "", "CAD") if chosen or first else "CAD"
 
 
 @dataclass
@@ -151,9 +160,14 @@ class ProfileMatcher:
         ranks = [SENIORITY_ORDER.index(s.lower()) for s in self.data.get("seniority") or [] if s.lower() in SENIORITY_ORDER]
         self.top_rank = max(ranks) if ranks else None                     # the most senior level the person asked for
         starter = self.top_rank is not None and self.top_rank <= SENIORITY_ORDER.index("entry")
+        if profile and not starter and not profile.master_resume().get("experience"):
+            self.years = None                                             # no work history on file yet: don't hide jobs over it
         self.max_gap = float(self.data.get("max_years_gap") or (2 if starter else 3))
         self.skills_norm = norm(" | ".join(self.skills))
         self.pay_floor = _pay_floor(self.data.get("min_pay"))
+        self.countries = [country_name(str(c)) or str(c) for c in self.data.get("countries") or []]           # empty: every country
+        self.home = self.countries[0] if self.countries else None
+        self.currency = pay_floor_currency(self.data)
         self.prefs = [str(x) for x in self.data.get("preferred_locations") or []]
         self.anywhere = bool(self.data.get("anywhere_in_canada")) or any(
             "anywhere" in x.lower() for x in self.prefs)
@@ -166,8 +180,8 @@ class ProfileMatcher:
     # ------------------------------------------------------------------ components
     def _job_type_ok(self, job) -> float:
         types = [t.lower() for t in self.data.get("job_types") or []]
-        if not types:
-            return 0.7
+        if not types:                                                     # no type picked: every type is fine
+            return 0.8
         jt = job.get("job_type") or "full-time"
         if jt in types:
             return 1.0
@@ -205,8 +219,12 @@ class ProfileMatcher:
 
     def _location_score(self, job) -> tuple[float, str | None]:
         """Returns (score, drop_reason)."""
-        if job.get("country") != "Canada" and not self.data.get("allow_outside_canada"):
-            return 0.0, "outside Canada"
+        places = places_of(job)
+        if self.countries:
+            places = [p for p in places if p[2] in self.countries]
+            if not places:
+                known = [p[2] for p in places_of(job) if p[2]]
+                return 0.0, "outside the countries you picked" if known else "doesn't say which country it's in"
         modes = [m.lower() for m in self.data.get("work_mode") or []]
         wm = job.get("work_mode") or "on-site"
         if modes and wm not in modes:
@@ -215,16 +233,17 @@ class ProfileMatcher:
             return 1.0, None
         if self.anywhere or not self.prefs:
             return 0.85, None
-        city = job.get("city")
         max_km = self.data.get("max_commute_km")
         best = 0.0
         for pref in self.prefs:
             pl = pref.lower()
             if "remote" in pl:
                 continue
-            if city and norm(pref.split(",")[0]) == norm(city):
+            if any(c and norm(pref.split(",")[0]) == c and (not self.home or land in (None, self.home) or land in self.countries)
+                   for c, _region, land in places):
                 return 1.0, None
-            d = distance_km(pref.split(",")[0], city)
+            far = [distance_km(pref, ", ".join(x for x in (c, region) if x), self.home, land) for c, region, land in places if c]
+            d = min((x for x in far if x is not None), default=None)
             if d is not None and max_km and d <= float(max_km):
                 best = max(best, 0.9)
             elif d is not None and not max_km and d <= 50:
@@ -272,7 +291,8 @@ class ProfileMatcher:
         lic_s = 1.0 if not req else len(req & self.held) / len(req)
         pay_s = 0.5
         hi = annualize(job.get("pay_max") or job.get("pay_min"), job.get("pay_period"))
-        if self.pay_floor and hi:
+        same_money = (job.get("pay_currency") or "CAD") == self.currency             # pay in another currency isn't compared
+        if self.pay_floor and hi and same_money:
             pay_s = 1.0 if hi >= self.pay_floor else 0.0
         elif hi:
             pay_s = 0.75
@@ -311,7 +331,7 @@ class ProfileMatcher:
         if not drop and self.top_rank is not None and js in SENIORITY_ORDER and \
                 SENIORITY_ORDER.index(js) - self.top_rank >= 2:
             drop = f"too senior ({js})"
-        if not drop and self.pay_floor and hi and hi < self.pay_floor:
+        if not drop and self.pay_floor and hi and same_money and hi < self.pay_floor:
             drop = "pay below minimum"
         if not drop and self.p is not None:
             core = jt_s >= 0.8 and sen_s >= 0.5 and f_s >= 0.6

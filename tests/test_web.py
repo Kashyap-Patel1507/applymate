@@ -36,6 +36,12 @@ def test_pages_render_locally(local):
                 f"/job/{jid}/pane"]:
         r = c.get(url)
         assert r.status_code == 200, url
+    for url in ("/jobs", "/p/jordan/jobs", "/p/jordan/search"):                   # one field or a whole industry
+        page = c.get(url + "?field=automotive").text
+        assert 'value="automotive" selected' in page and 'value="banking-finance"' in page, url
+        assert "Mechanical Engineering</option>" in page, url
+    page = c.get("/p/jordan/profile").text
+    assert 'name="fields" value="banking"' in page and 'value="data-analytics" checked' in page
     page = c.get("/p/jordan/jobs").text
     assert "Data Analyst Co-op" in page and 'id="drawer" hidden' in page           # feed; drawer closed
     page = c.get(f"/p/jordan/jobs?sel={jid}").text                                # deep link opens it
@@ -206,6 +212,10 @@ def test_signup_creates_account_profile_and_logs_in(settings, db, fields):
     post = lambda **d: c.post("/p/alex/resume-settings", data={"csrf": tok, **d}).text
     assert "Enter your LinkedIn" in post(linkedin="nope", resume_prompt="x")
     assert "Lead with SQL" in post(linkedin="linkedin.com/in/alexk", resume_prompt="Lead with SQL")
+    page = post(linkedin="linkedin.com/in/alexk", resume_prompt="x", style="centered", earliest_start="2027-05", extra_skills="Kafka, Terraform,Kafka")
+    assert 'value="2027-05"' in page and "Kafka, Terraform</textarea>" in page and 'value="centered" selected' in page
+    page = post(linkedin="linkedin.com/in/alexk", resume_prompt="x", style="odd", earliest_start="soon", extra_skills="Kafka")
+    assert 'value="centered" selected' in page and "soon" not in page and "Terraform" not in page
     assert "correct" not in settings.root.joinpath("users.yaml").read_text()
     c2 = TestClient(create_app(settings, db))
     tok2 = csrf_of(c2.get("/signup").text)
@@ -471,7 +481,7 @@ def test_profile_forms_have_no_files_and_lose_nothing(local, settings):
     c.post("/p/jordan/profile", data={**look, "target_titles": "Electrician", "pay": "$32", "pay_period": "hour", "flags": ["french"]})
     c.post("/p/jordan/details", data={**det, "projects_0_name": "", "projects_1_name": "Shed wiring", "projects_1_bullets": "- Wired it", "skills0": "SQL (Postgres, MySQL), R"})
     after, m = load()
-    assert after["target_titles"] == ["Electrician"] and after["min_pay"] == {"amount": 32.0, "period": "hour"} and after["student_info"] == data["student_info"]
+    assert after["target_titles"] == ["Electrician"] and after["min_pay"] == {"amount": 32.0, "period": "hour", "currency": "CAD"} and after["student_info"] == data["student_info"]
     assert after["work_eligibility_flags"] == ["french"] and m["projects"] == [{"name": "Shed wiring", "bullets": ["Wired it"]}]
     assert m["skills"]["Technical"] == ["SQL (Postgres, MySQL)", "R"] and m["experience"] == master["experience"]
     assert "numbers only" in c.post("/p/jordan/profile", data={**look, "pay": "lots"}).text

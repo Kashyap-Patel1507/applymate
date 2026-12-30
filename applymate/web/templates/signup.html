@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import field_checks, countries_field %}
 {% block title %}Sign up · ApplyMate{% endblock %}
 {% block body %}
 <div class="authwrap wide">
@@ -41,15 +42,16 @@
       <label class="span2">Skills (comma-separated) <input name="skills" value="{{ prefill.skills or '' }}" placeholder="e.g. SQL, Python, Excel"></label>
       <label class="span2">Licences &amp; certifications <input name="certifications_licences" value="{{ prefill.certifications_licences or '' }}"></label>
       <fieldset class="span2"><legend>Fields</legend>
-        {% for fid, f in FIELDS.items() %}<label class="chk"><input type="checkbox" name="fields_sel" value="{{ fid }}" {{ 'checked' if prefill.fields and fid in prefill.fields }}> {{ f.label or fid }}</label>{% endfor %}
+        {{ field_checks('fields_sel', prefill.fields) }}
       </fieldset>
-      <fieldset><legend>Job types</legend>
-        {% for t in JOB_TYPES %}<label class="chk"><input type="checkbox" name="job_types" value="{{ t }}"> {{ t }}</label>{% endfor %}
+      <fieldset><legend>Job types <span class="muted sm">(none ticked: all)</span></legend>
+        {% for t in JOB_TYPES %}<label class="chk"><input type="checkbox" name="job_types" value="{{ t }}"> {{ t | nice }}</label>{% endfor %}
       </fieldset>
-      <fieldset><legend>Experience level</legend>
-        {% for s in SENIORITIES %}<label class="chk"><input type="checkbox" name="seniority" value="{{ s }}"> {{ s }}</label>{% endfor %}
+      <fieldset><legend>Experience level <span class="muted sm">(none ticked: all)</span></legend>
+        {% for s in SENIORITIES %}<label class="chk"><input type="checkbox" name="seniority" value="{{ s }}"> {{ s | nice }}</label>{% endfor %}
       </fieldset>
-      <label class="chk span2"><input type="checkbox" name="anywhere" value="1"> Open to jobs anywhere in Canada</label>
+      {{ countries_field(prefill.countries) }}
+      <label class="chk span2"><input type="checkbox" name="anywhere" value="1"> Open to jobs anywhere in those countries, not only near my city</label>
       <div class="span2"><button class="btn primary" data-loading="Creating your account…">Create account &amp; see my matches</button>
         <span class="muted sm">Already have one? <a href="/login">Log in</a></span></div>
     </div>

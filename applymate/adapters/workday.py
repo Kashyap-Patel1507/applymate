@@ -55,6 +55,7 @@ def find_canada_facet(facets) -> tuple[str, list[str]] | None:
 
 class WorkdayAdapter(Adapter):
     name = "workday"
+    newest_abroad = True
     required = ("tenant", "site", "wd")
 
     def board_id(self, board):
@@ -83,6 +84,7 @@ class WorkdayAdapter(Adapter):
         first = self._page(ctx, board, 0, limit=page_size)
         if "jobPostings" not in first:
             raise AdapterError("unexpected Workday response (no jobPostings)")
+        newest = first
         facet = find_canada_facet(first.get("facets"))
         applied = {facet[0]: facet[1]} if facet else {}
         if facet:
@@ -100,6 +102,10 @@ class WorkdayAdapter(Adapter):
                 kt = min(int(page.get("total") or 0), max_kw)
                 yield from self._paginate(ctx, company, board, page, kw, applied, kt, page_size,
                                           seen, facet is not None, max_kw)
+        if facet and ctx.worldwide:              # Workday allows few requests: Canada in full, then the newest jobs elsewhere
+            most = int(cfg.get("newest_abroad", 60))
+            yield from self._paginate(ctx, company, board, newest, "", {}, min(int(newest.get("total") or 0), most), page_size,
+                                      seen, False, most)
 
     def _paginate(self, ctx, company, board, page, search, applied, total, size, seen,
                   canada_filtered, cap):

@@ -31,7 +31,7 @@ def title_key(title: str) -> str:
 
 
 def fingerprint(company: str, title: str, city: str | None, req_id: str | None) -> str:
-    parts = [company_key(company), title_key(title), norm(city or "")]
+    parts = [company_key(company), title_key(title), norm(city or "")]             # `city`: the country, for a job abroad without one
     if req_id:
         parts.append(norm(str(req_id)))
     return sha1("|".join(parts))
@@ -47,7 +47,7 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
     """Insert or merge a job. Returns (job_id, 'new'|'updated'|'unchanged', changes)."""
     keywords = keywords or []
     loc = c.primary
-    fp = fingerprint(raw.company, raw.title, loc.city, raw.req_id)
+    fp = fingerprint(raw.company, raw.title, loc.city or (loc.country if loc.country != "Canada" else None), raw.req_id)
     ck = company_key(raw.company)
     now = now_iso()
     pay = c.pay or {}
@@ -65,7 +65,7 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
         "posted_at": c.posted_at, "posted_ts": c.posted_ts, "first_posted": c.first_posted,
         "deadline": c.deadline,
         "pay_min": pay.get("min"), "pay_max": pay.get("max"), "pay_period": pay.get("period"),
-        "pay_text": pay.get("text"), "apply_url": raw.url, "source": raw.source,
+        "pay_text": pay.get("text"), "pay_currency": pay.get("currency"), "apply_url": raw.url, "source": raw.source,
         "board": raw.board_key, "req_id": raw.req_id,
         "credentials_json": json.dumps(c.credentials), "yoe_min": c.yoe,
         "flags_json": json.dumps(c.flags),
@@ -84,8 +84,8 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
         if existing is None:
             # loose merge across sources: same company + title + city, open, req ids compatible
             cand = conn.execute(
-                "SELECT * FROM jobs WHERE company_key=? AND status IN ('open','unverified') AND IFNULL(city,'')=?",
-                (ck, loc.city or "")).fetchall()
+                "SELECT * FROM jobs WHERE company_key=? AND status IN ('open','unverified') AND IFNULL(city,'')=? AND IFNULL(country,'')=?",
+                (ck, loc.city or "", loc.country or "")).fetchall()
             for r in cand:
                 if title_key(r["title"]) == title_key(raw.title) and \
                         (not r["req_id"] or not raw.req_id or norm(r["req_id"]) == norm(raw.req_id)):
@@ -173,30 +173,34 @@ def write_jd(db: DB, job_id: int, raw: RawJob, c: Classified, jd_dir: Path) -> P
     return p
 
 
-def format_pay(lo, hi, period) -> str:
+def format_pay(lo, hi, period, currency: str | None = None) -> str:
     if lo is None and hi is None:
         return ""
+    code = currency or "CAD"
+    sign = {"GBP": "£", "EUR": "€", "INR": "₹", "JPY": "¥"}.get(code, "$" if code in ("CAD", "USD", "AUD", "NZD", "SGD", "HKD") else code + " ")
+
     def f(v):
         if v is None:
             return "?"
-        return f"${v:,.2f}" if v < 300 else f"${v:,.0f}"
+        return f"{sign}{v:,.2f}" if v < 300 else f"{sign}{v:,.0f}"
     per = {"hour": "/hr", "year": "/yr", "month": "/mo", "week": "/wk"}.get(period or "", "")
-    return f"{f(lo)}{'–' + f(hi) if hi and hi != lo else ''}{per}"
+    return f"{f(lo)}{'–' + f(hi) if hi and hi != lo else ''}{per}{' ' + code if currency and sign == '$' else ''}"
 
 
 def close_missing(db: DB, board_key: str, seen_ids: set[str], partial: bool = False,
-                  stale_days: int = 14) -> int:
+                  stale_days: int = 14, newest_abroad: bool = False) -> int:
     """Mark sources not seen this run inactive; close jobs with no active source left.
-    For partial (keyword-limited) fetches, only sources unseen for `stale_days` are closed."""
+    For partial (keyword-limited) fetches, only sources unseen for `stale_days` are closed. With `newest_abroad` that
+    holds for jobs outside Canada, because only the newest of those were read."""
     now = now_iso()
     closed = 0
     with _WRITE_LOCK, db.tx() as conn:
-        rows = conn.execute("SELECT job_id, external_id, last_seen FROM job_sources"
-                            " WHERE board_key=? AND active=1", (board_key,)).fetchall()
+        rows = conn.execute("SELECT s.job_id, s.external_id, s.last_seen, j.country FROM job_sources s JOIN jobs j ON j.id=s.job_id"
+                            " WHERE s.board_key=? AND s.active=1", (board_key,)).fetchall()
         for r in rows:
             if r["external_id"] in seen_ids:
                 continue
-            if partial:
+            if partial or newest_abroad and r["country"] != "Canada":
                 cut = conn.execute("SELECT julianday('now') - julianday(?)", (r["last_seen"],)).fetchone()[0]
                 if cut is None or cut < stale_days:
                     continue

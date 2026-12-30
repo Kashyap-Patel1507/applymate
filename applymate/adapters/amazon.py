@@ -26,15 +26,19 @@ def _date(s: str | None) -> str | None:
 
 class AmazonAdapter(Adapter):
     name = "amazon"
+    newest_abroad = True
 
     def board_id(self, board):
         return board.get("country", "CAN")
 
     def fetch(self, ctx, company, board):
-        country, offset, per = board.get("country", "CAN"), 0, 100
-        cap = ctx.max_jobs or 3000
+        for country in [board.get("country", "CAN")] + ([None] if ctx.worldwide else []):
+            yield from self._list(ctx, company, board, country, ctx.max_jobs or (3000 if country else 2000))
+
+    def _list(self, ctx, company, board, country, cap):
+        offset, per = 0, 100
         while offset < cap:
-            data = ctx.http.get_json(API, params={"normalized_country_code[]": country, "result_limit": per,
+            data = ctx.http.get_json(API, params={**({"normalized_country_code[]": country} if country else {}), "result_limit": per,
                                                   "offset": offset, "sort": "recent"})
             jobs = data.get("jobs") or []
             for j in jobs:

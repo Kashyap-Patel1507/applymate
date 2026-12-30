@@ -62,12 +62,13 @@ def _date(v: str | None) -> str | None:
 
 class SuccessFactorsAdapter(Adapter):
     name = "successfactors"
+    newest_abroad = True
     required = ("host",)
 
     def fetch(self, ctx, company, board):
         self.check_config(board)
         host = board["host"]
-        loc = quote_plus(board.get("location", "Canada"))
+        places = [quote_plus(board.get("location", "Canada"))] + ([""] if ctx.worldwide else [])
         queries = [""] if not board.get("keyword_search") else (ctx.keywords or [""])
         seen = set()
 
@@ -76,12 +77,13 @@ class SuccessFactorsAdapter(Adapter):
             return RawJob(source=self.name, company=company["name"], board_key=self.board_key(company, board),
                           external_id=re.search(r"/(\d+)/?$", u).group(1), title="", url=u, needs_detail=True,
                           detail_ref=u)
-        for q in queries:
-            for start in range(0, int(board.get("max_rows", 1000)), 25):
+        for q, loc in [(q, loc) for loc in places for q in (queries if loc else [""])]:
+            for start in range(0, int(board.get("max_rows", 1000)) if loc else 200, 25):
                 url = f"https://{host}/search/?q={quote_plus(q)}&locationsearch={loc}&startrow={start}"
                 html = ctx.http.get(url).text
-                links = [u for u in harvest_links(html, url, JOB_LINK) if u not in seen]
-                if not links:
+                found = harvest_links(html, url, JOB_LINK)
+                links = [u for u in found if u not in seen]
+                if not links and (loc or not found):
                     break
                 yield from map(listed, links)
         if not seen:

@@ -1,6 +1,6 @@
 # ApplyMate
 
-Find Canadian job openings of every type and field straight from employers' own applicant-tracking
+Find job openings of every type and field, in every country, straight from employers' own applicant-tracking
 systems (Workday, Greenhouse, Lever, Ashby, SmartRecruiters, iCIMS, SuccessFactors, Taleo, Oracle,
 Workable, BambooHR, Jobvite, ADP, Dayforce, UKG, Eightfold, plus JSON-LD career pages). For each
 job you get the **direct apply link** and, on request, an **ATS-optimised, keyword-targeted resume
@@ -8,8 +8,8 @@ and cover letter (PDF)**. Several people can use one install, each with their ow
 
 * Co-op, internship, new-grad, summer student, full-time, part-time, contract, temporary,
   seasonal and casual jobs, in tech, healthcare, trades, retail, hospitality, government,
-  education, finance, logistics and more (27 fields in `fields.yaml`).
-* Seed list of 486 Canadian employers (`companies.yaml`) with every board per company (corporate,
+  education, banking, engineering, automotive, logistics and more (41 fields in `fields.yaml`), from student to director.
+* Seed list of 600+ employers, strongest in Canada (`companies.yaml`), with every board per company (corporate,
   early-talent, retail, clinical…). Each identifier was checked with one live request;
   unverified ones are marked `verified: false` with the reason.
 * Polite fetching: respects robots.txt, 1 request/second per host, exponential backoff,
@@ -127,7 +127,7 @@ second, so the first run takes about 25 minutes. Its `?k=…` category tables ar
 which Airtable's robots.txt disallows, so those are not read.
 
 After a change to the location rules, `applymate recheck-locations --dry-run` lists stored jobs
-that are really outside Canada; run it without `--dry-run` to close them.
+whose country was read wrongly; run it without `--dry-run` to correct them.
 
 Login-only portals (e.g. university co-op systems) are never scraped. Export what you can see
 and import it instead:
@@ -163,7 +163,7 @@ applymate search --keywords "summer student" --live                # fetch fresh
 
 The score (0–100) combines title, skills, field, job type, seniority, licences, location and pay
 (weights are in `config.yaml`). A job whose skills you mostly lack can't score high on title
-alone. Jobs are dropped for hard mismatches: outside Canada, outside your locations or commute,
+alone. Jobs are dropped for hard mismatches: outside the countries you picked, outside your locations or commute,
 excluded keywords, pay below your minimum, ineligible co-op term or length, or asking 3+ years
 more experience than you have. Jobs with an eligibility concern are **flagged, not hidden**:
 they show the exact sentence (citizenship or clearance, French required, own vehicle,
@@ -234,7 +234,7 @@ applymate serve          # http://127.0.0.1:8000
   inline PDF previews, and Regenerate with an extra-instructions box.
 * **Find Jobs**: the custom search form, "Search live now", "Search without a profile" and
   saved searches.
-* **Company**: all open Canadian postings at one employer, grouped by job type, with board
+* **Company**: all open postings at one employer, grouped by job type, with board
   health.
 * **Tracker**: status dropdowns (new → saved → applied → assessment → interview → offer /
   rejected / withdrawn), "closing this week", stats and CSV export.
@@ -368,3 +368,11 @@ A chat opens beside the Chrome window: it says what is happening, asks what it d
 * A required question your profile doesn't answer stops the application before it is sent and is added to your answers page.
 * Claude may answer unusual questions, only from your saved answers and resume. Diversity answers are never sent to it.
 * CAPTCHAs are never bypassed. A job is never sent twice, and there is a daily limit (`auto_apply` in `config.yaml`).
+
+## Countries
+
+ApplyMate reads jobs from every country. To keep only some, list them under `fetch.countries` in `config.yaml`. Each person picks
+the countries they can work in on their Profile page, and work-permit answers are only used for the country they are true for.
+On very large job sites, only the newest postings outside Canada are read.
+
+Place names come from [GeoNames](https://www.geonames.org/), licensed under CC BY 4.0. The resume font is Carlito (SIL Open Font License).

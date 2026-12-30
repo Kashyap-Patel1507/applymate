@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   posted_ts TEXT,                -- exact UTC time, when the source gives one
   first_posted TEXT,             -- original date written in the posting itself (feeds often restamp posted_at)
   deadline TEXT,
-  pay_min REAL, pay_max REAL, pay_period TEXT, pay_text TEXT,
+  pay_min REAL, pay_max REAL, pay_period TEXT, pay_text TEXT, pay_currency TEXT,
   apply_url TEXT,
   source TEXT,
   board TEXT,
@@ -201,7 +201,7 @@ class DB:
     def _open_schema(self) -> None:
         with self.connect() as c:
             c.executescript(SCHEMA)
-            for col in ("posted_ts", "first_posted"):
+            for col in ("posted_ts", "first_posted", "pay_currency"):
                 if col in {r[1] for r in c.execute("PRAGMA table_info(jobs)")}:
                     continue
                 try:                                       # older database

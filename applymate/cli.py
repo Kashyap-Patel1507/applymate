@@ -50,7 +50,7 @@ profile_opt = click.option("--profile", "profile_id", help="Profile id (profiles
 
 def fmt_pay(r: dict) -> str:
     from .store import format_pay
-    return format_pay(r.get("pay_min"), r.get("pay_max"), r.get("pay_period")) or "-"
+    return format_pay(r.get("pay_min"), r.get("pay_max"), r.get("pay_period"), r.get("pay_currency")) or "-"
 
 
 def print_jobs(rows: list[dict], show_reasons: bool = False) -> None:
@@ -91,7 +91,7 @@ def print_jobs(rows: list[dict], show_reasons: bool = False) -> None:
 @click.group()
 @click.version_option(package_name="applymate")
 def main() -> None:
-    """ApplyMate — Canadian job finder + ATS-friendly resume & cover letter builder."""
+    """ApplyMate — worldwide job finder + ATS-friendly resume & cover letter builder."""
 
 
 # ----------------------------------------------------------------------------- profiles
@@ -169,7 +169,7 @@ def fetch(app: App, profile_id, company, source, dry_run, keywords, max_jobs, no
                    dry_run=dry_run, keywords=list(keywords), max_jobs=max_jobs)
     tot = rr.totals()
     click.echo(f"Run #{rr.run_id} in {time.time() - t0:.0f}s: {len(rr.boards)} boards, "
-               f"fetched={tot['fetched']} kept(Canada)={tot['kept']} new={tot['new']} "
+               f"fetched={tot['fetched']} kept={tot['kept']} new={tot['new']} "
                f"updated={tot['updated']} closed={tot['closed']} errors={tot['errors']}")
     bad = [b for b in rr.boards if b.status not in ("ok",)]
     for b in sorted(bad, key=lambda x: x.status)[:40]:
@@ -236,7 +236,7 @@ def list_cmd(app: App, profile_id, status, flagged, min_score, limit) -> None:
 @click.option("--field", default="")
 @click.option("--job-type", default="")
 @click.option("--seniority", default="")
-@click.option("--location", default="", help="City, province code, or 'remote'.")
+@click.option("--location", default="", help="City, state or province, country, or 'remote'.")
 @click.option("--work-mode", default="")
 @click.option("--min-pay", type=float)
 @click.option("--licence", default="", help="Show jobs asking for a licence you hold.")
@@ -454,12 +454,12 @@ def reindex(app: App) -> None:
 @click.option("--dry-run", is_flag=True, help="List the affected jobs without closing them.")
 @pass_app
 def recheck_locations_cmd(app: App, source, dry_run) -> None:
-    """Close stored jobs that turn out to be outside Canada (after location-rule changes)."""
+    """Correct stored jobs that were placed in Canada by mistake (after location-rule changes)."""
     from .pipeline import recheck_locations
     bad = recheck_locations(app.db, source, dry_run)
     for j in bad:
         click.echo(f"{j['id']}  {j['source']}  {j['company']} - {j['title']} ({j['location_raw']})")
-    click.echo(f"{len(bad)} jobs outside Canada {'found (nothing changed)' if dry_run else 'closed'}.")
+    click.echo(f"{len(bad)} jobs outside Canada {'found (nothing changed)' if dry_run else 'corrected'}.")
 
 
 @main.command("export-jobs")

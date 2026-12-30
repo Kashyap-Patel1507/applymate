@@ -52,3 +52,15 @@ def page_count(pdf: bytes) -> int:
 
 def pdf_text(pdf: bytes) -> str:
     return "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(pdf)).pages)
+
+
+def last_page_fill(pdf: bytes) -> float:
+    """How far down the last page its text goes: 0 is the top, 1 the bottom."""
+    page = PdfReader(io.BytesIO(pdf)).pages[-1]
+    low = [float(page.mediabox.height)]
+
+    def seen(text, cm, tm, *_):
+        if text.strip():
+            low.append(tm[4] * cm[1] + tm[5] * cm[3] + cm[5])
+    page.extract_text(visitor_text=seen)
+    return 1 - min(low) / float(page.mediabox.height)

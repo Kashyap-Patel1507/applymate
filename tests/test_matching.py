@@ -64,7 +64,7 @@ def test_exclude_keywords_location_and_terms(settings, db, fields, profile):
 
 def test_outside_canada_dropped(settings, db, fields, profile):
     j, md = job_row(db, settings, fields, "Data Analyst", "SQL", loc="Austin, TX")
-    assert ProfileMatcher(profile, settings).evaluate(j, md).drop_reason == "outside Canada"
+    assert ProfileMatcher(profile, settings).evaluate(j, md).drop_reason == "outside the countries you picked"
 
 
 def test_keyword_only_mode(settings, db, fields):
@@ -145,3 +145,30 @@ def test_failed_description_keeps_what_was_known(settings, db, fields):
     assert j["yoe_min"] == 6
     again, _ = job_row(db, settings, fields, "Developer", "")
     assert again["id"] == j["id"] and again["yoe_min"] == 6 and again["seniority"] == j["seniority"]
+
+
+def test_a_new_person_sees_every_level_and_type(settings):
+    from applymate.matching import ProfileMatcher
+    from applymate.profiles import create_profile
+    p = create_profile(settings, "New Person", "newbie", data={"fields": ["automotive"], "anywhere_in_canada": True})
+    m = ProfileMatcher(p, settings)
+    for level in ("student", "entry", "junior", "intermediate", "senior", "manager", "director+"):
+        for kind in ("full-time", "part-time", "co-op"):
+            job = {"title": "Service Advisor", "country": "Canada", "city": "Toronto", "province": "ON", "work_mode": "on-site",
+                   "field": "automotive", "seniority": level, "job_type": kind, "yoe_min": 8 if level == "senior" else None}
+            r = m.evaluate(job, "", [])
+            assert r.kept, (level, kind, r.drop_reason)
+    assert not m.evaluate({**job, "field": "legal"}, "", []).kept
+
+
+def test_fields_that_were_split_still_work(settings, fields):
+    from applymate.config import SPLIT_FIELDS
+    from applymate.profiles import create_profile, load_profile
+    from applymate.search import INDUSTRIES, fields_for
+    create_profile(settings, "Old Profile", "oldie", data={"fields": ["engineering", "legal"]})
+    got = load_profile(settings, "oldie").data["fields"]
+    assert "mechanical-engineering" in got and "legal" in got and "engineering" not in got
+    assert fields_for("banking-insurance") == list(SPLIT_FIELDS["banking-insurance"])
+    assert {"banking", "legal"} <= set(fields_for("business-finance"))
+    listed = [f for _, ids in INDUSTRIES.values() for f in ids]
+    assert sorted(listed) == sorted(fields)                               # every field can be picked, once

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .config import Settings, dump_yaml, load_yaml
+from .config import Settings, current_fields, dump_yaml, load_yaml
 from .util import PROFILE_ID_RE, slugify
 
 
@@ -116,6 +116,10 @@ def load_profile(settings: Settings, pid: str) -> Profile:
     data = load_yaml(d / "profile.yaml")
     if data is None:
         raise ProfileError(f"profile {pid!r} not found (expected {d / 'profile.yaml'})")
+    if data.get("fields"):
+        data["fields"] = current_fields(data["fields"])
+    if data and "countries" not in data:                       # made when ApplyMate only covered Canada
+        data["countries"] = [] if data.pop("allow_outside_canada", False) else ["Canada"]
     return Profile(id=pid, dir=d, data=data or {})
 
 
@@ -124,8 +128,8 @@ def default_profile_data(name: str, email: str = "", city: str = "") -> dict:
         "name": name,
         "email": email,
         "city": city,
-        "job_types": ["full-time"],
-        "seniority": ["entry", "junior"],
+        "job_types": [],          # empty: every type
+        "seniority": [],          # empty: every level
         "fields": [],
         "target_titles": [],
         "skills": [],
@@ -133,7 +137,8 @@ def default_profile_data(name: str, email: str = "", city: str = "") -> dict:
         "education_level": [],
         "student_info": None,
         "preferred_locations": [city] if city else [],
-        "anywhere_in_canada": False,
+        "countries": [],          # where the person can work; empty: every country
+        "anywhere_in_canada": False,      # anywhere in those countries, not only near preferred_locations
         "max_commute_km": None,
         "work_mode": ["remote", "hybrid", "on-site"],
         "min_pay": None,          # e.g. {amount: 22, period: hour} or {amount: 60000, period: year}
@@ -141,7 +146,6 @@ def default_profile_data(name: str, email: str = "", city: str = "") -> dict:
         "work_eligibility_flags": [],
         "watchlist_companies": [],
         "exclude_keywords": [],
-        "allow_outside_canada": False,
         "availability": None,     # retail/hospitality résumés: e.g. "Evenings and weekends"
         "notifications": {"channels": ["email"], "email": email, "telegram_chat_id": None,
                           "discord_webhook_env": None, "instant_alerts": True,

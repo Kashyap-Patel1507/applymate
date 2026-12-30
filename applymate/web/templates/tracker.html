@@ -39,7 +39,7 @@
     <h2>New matches per week</h2>
     {% for week, w in weekly %}
     <div class="week"><b>{{ week }}</b>: {{ w.total }}
-      <div class="sm muted">fields: {% for k, n in top(w.field) %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div>
+      <div class="sm muted">fields: {% for k, n in top(w.field) %}{{ (FIELDS.get(k) or {}).get('label') or k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div>
       <div class="sm muted">types: {% for k, n in top(w.job_type) %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div>
       <div class="sm muted">companies: {% for k, n in top(w.company) %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</div>
     </div>

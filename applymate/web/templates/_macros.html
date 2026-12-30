@@ -60,7 +60,15 @@
 {% if j.work_mode %}<span class="tag soft">{{ j.work_mode | nice }}</span>{% endif %}
 {% endmacro %}
 
-{% macro location(j) %}{% set raw = ((j.location_raw or '').split(' | ')[0]).split(', ') %}{% set town = j.city or (raw[0] | title if j.province and raw | length > 2 else '') %}{{ town }}{% if j.province %}{{ ', ' if town }}{{ j.province }}{% endif %}{% if not j.city and not j.province %}{{ 'Canada' if j.country == 'Canada' else (j.location_raw or '') }}{% endif %}{% if j.work_mode == 'remote' %} (remote){% endif %}{% endmacro %}
+{% macro location(j) %}{% set raw = ((j.location_raw or '').split(' | ')[0]).split(', ') %}{% set town = j.city or (raw[0] | title if j.province and raw | length > 2 else '') %}{% set land = j.country if j.country and (j.country != 'Canada' or not (town or j.province)) else '' %}{{ [town, j.province, land] | select | join(', ') or (j.location_raw or '') }}{% set more = (j.locations or []) | length - 1 %}{% if more > 0 %} +{{ more }} more{% endif %}{% if j.work_mode == 'remote' %} (remote){% endif %}{% endmacro %}
+
+{% macro country_select(params, blank='Country') %}<select name="country" aria-label="Country" class="{{ 'set' if params.country }}"><option value="">{{ blank }}</option>{% set open = job_countries() %}{% if params.country and params.country not in open | map('first') | list %}<option selected>{{ params.country }}</option>{% endif %}{% for c, n in open %}<option value="{{ c }}" {{ 'selected' if params.country == c }}>{{ c }} ({{ n }})</option>{% endfor %}</select>{% endmacro %}
+
+{% macro currency_select(params) %}<select name="currency" aria-label="Currency of the minimum pay">{% for c in MONEY %}<option {{ 'selected' if pay_currency_of(params) == c }}>{{ c }}</option>{% endfor %}</select>{% endmacro %}
+
+{% macro countries_field(chosen) %}<label class="span2">Countries you can work in <input name="countries" value="{{ chosen if chosen is string else (chosen or []) | join(', ') }}" placeholder="e.g. Canada, United States" list="all-countries">
+  <span class="muted sm">Separate them with commas. Leave empty to see jobs in every country.</span></label>
+  <datalist id="all-countries">{% for c in COUNTRIES %}<option value="{{ c }}">{% endfor %}</datalist>{% endmacro %}
 
 {% macro i_pin() %}<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>{% endmacro %}
 {% macro i_case() %}<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>{% endmacro %}
@@ -85,6 +93,7 @@
     <div class="jc-top">
       <span class="pill {{ 'repost' if j.reposted else 'time' }}">{{ j | posted }}{% if j | posted_more %} · {{ j | posted_more }}{% endif %}</span>
       {% set ck = checked(j.id) %}{% if ck %}<span class="pill {{ 'seen' if ck.recent else 'dead' }}" title="{{ "ApplyMate found this job on the employer's own hiring site." if ck.recent else "The employer's site hasn't confirmed this job lately. Open it to check it's still there." }}">{{ '✓ On employer site ' ~ ck.day if ck.recent else 'Last confirmed ' ~ ck.day }}</span>{% endif %}
+      {% if j.status and j.status != 'open' %}<span class="pill dead">No longer listed</span>{% endif %}
       {% if j.deadline %}<span class="pill dead">Closes {{ j.deadline }}</span>{% endif %}
       {% if j.flagged %}<span class="pill flagp">⚑ Flagged</span>{% endif %}
       {% if not public and (j.app_status or 'new') != 'new' %}<span class="pill stp">{{ j.app_status | nice }}</span>{% endif %}
@@ -97,7 +106,7 @@
       </div>
     </div>
     <div class="jc-facts">
-      <span>{{ i_pin() }}{{ location(j) or 'Canada' }}</span>
+      <span>{{ i_pin() }}{{ location(j) or 'Location not stated' }}</span>
       <span>{{ i_home() }}{{ (j.work_mode or 'on-site') | nice }}</span>
       <span>{{ i_case() }}{{ (j.job_type or '?') | nice }}</span>
       <span>{{ i_cash() }}{{ pay or 'Pay not listed' }}</span>
@@ -146,3 +155,13 @@
   {% endfor %}
 </div>
 {% endmacro %}
+
+{# Every field, under its industry. An industry with several fields can be picked as a whole. #}
+{% macro field_options(picked) %}{% for iid, (name, ids) in INDUSTRIES.items() %}<optgroup label="{{ name }}">
+{% if ids | length > 1 %}<option value="{{ iid }}" {{ 'selected' if picked == iid }}>All {{ name }}</option>{% endif %}
+{% for fid in ids if fid in FIELDS %}<option value="{{ fid }}" {{ 'selected' if picked == fid }}>{{ FIELDS[fid].label or fid }}</option>{% endfor %}</optgroup>
+{% endfor %}{% endmacro %}
+
+{% macro field_checks(name, picked) %}{% for iid, (title, ids) in INDUSTRIES.items() %}<div class="fgroup"><span class="muted sm">{{ title }}</span><div>
+{% for fid in ids if fid in FIELDS %}<label class="chk"><input type="checkbox" name="{{ name }}" value="{{ fid }}" {{ 'checked' if fid in (picked or []) }}> {{ FIELDS[fid].label or fid }}</label>{% endfor %}</div></div>
+{% endfor %}{% endmacro %}

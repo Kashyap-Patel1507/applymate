@@ -26,17 +26,19 @@ log = get_logger("llm")
 _LINES = {"type": "array", "items": {"type": "string"}}
 
 
-def _entries(key: str, values: str) -> dict:
+def _entries(*keys: str) -> dict:
+    """Rows of texts; the last key holds a list of lines."""
     return {"type": "array", "items": {
-        "type": "object", "properties": {key: {"type": "string"}, values: _LINES},
-        "required": [key, values], "additionalProperties": False}}
+        "type": "object", "properties": {**{k: {"type": "string"} for k in keys[:-1]}, keys[-1]: _LINES},
+        "required": list(keys), "additionalProperties": False}}
 
 
 SCHEMA = {
     "type": "object",
-    "properties": {"skills": _entries("group", "items"), "experience": _entries("id", "bullets"),
-                   "projects": _entries("id", "bullets"), "cover_letter": _LINES, "gaps": _LINES},
-    "required": ["skills", "experience", "projects", "cover_letter", "gaps"],
+    "properties": {"summary": {"type": "string"}, "skills": _entries("group", "items"),
+                   "experience": _entries("id", "focus", "bullets"),
+                   "projects": _entries("id", "bullets"), "cover_letter": _LINES, "gaps": _LINES, "keywords": _LINES},
+    "required": ["summary", "skills", "experience", "projects", "cover_letter", "gaps", "keywords"],
     "additionalProperties": False,
 }
 

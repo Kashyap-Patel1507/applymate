@@ -53,9 +53,7 @@ GROUPS: list[tuple[str, str, list[dict]]] = [
         Q("portfolio", "Portfolio or website", pat=r"(personal |other )?(website|portfolio)( link| url)*", kind="url"),
     ]),
     ("Work eligibility", "Answer these exactly as they are. Employers rely on them, and a wrong one can cost you an offer.", [
-        Q("authorized", "Are you legally allowed to work in Canada now?", YN, need=True,
-          pat=r"are you (currently )?(legally )?(authori[sz]ed|entitled|eligible|allowed|permitted) to work in canada"
-              r"|are you legally authori[sz]ed to work in the country of the position you applied for"),
+        Q("authorized", "Are you legally allowed to work in Canada now?", YN, need=True),          # matched by WORK_IN
         Q("status", "What is your status in Canada?", ("Canadian citizen", "Permanent resident", "Study permit (can work on or off campus)",
           "Study permit with co-op work permit", "Post-graduation work permit", "Open work permit", "Employer-specific work permit",
           "Other"), need=True),
@@ -64,6 +62,8 @@ GROUPS: list[tuple[str, str, list[dict]]] = [
         Q("sponsorship", "Will you now or later need an employer to sponsor a visa or work permit?", YN, need=True,
           pat=r"(will|do) you (now or (in the future|at any point in the future|later) )?(need|require)( visa| immigration| employer)* sponsorship"
               r"( to work in canada| for (an )?employment( visa status)?)?( now or in the future)?"),
+        Q("work_countries", "Other countries where you can work without a sponsor",
+          hint="For example: Ireland, India. Leave empty if none. For jobs in any other country, ApplyMate asks you."),
         Q("adult", "Are you 18 or older?", YN, need=True, pat=r"are you (at least 18( years (old|of age))?|(18|eighteen)( years (old|of age))? or older|over (the age of )?18)"),
     ]),
     ("Availability and pay", "", [
@@ -143,6 +143,50 @@ ALL = {q["key"]: q for _t, _h, qs in GROUPS for q in qs}
 DIVERSITY = {q["key"] for q in GROUPS[-1][2]}
 
 
+# "Are you authorized to work in the United States?" is only answered for the country it names.
+WORK_IN = re.compile(r"are you (?:currently )?(?:legally )?(?:authori[sz]ed|entitled|eligible|allowed|permitted) to (?:legally |lawfully )?work(?: legally| lawfully)? in (?:the )?(.+)")
+_THIS_COUNTRY = re.compile(r"country (of the position you applied for|(in which|where) (this|the) (job|role|position) is (located|based))|country (in which|where) you are applying")
+# Answers that are only true in one country.
+_LOCAL = ("authorized", "status", "permit_expiry", "permit_limits", "sponsorship", "clearance", "pay_hour", "pay_year", "relocate", "relocate_where")
+_LOCAL_RX = re.compile(r"sponsor|visa|permit|authori[sz]|entitled|eligib|allowed to work|legally|citizen|resident|clearance|salary|compensation|\bpay\b|wage|relocat", re.I)
+
+
+def home_country(a: dict) -> str:
+    from ..world import country_name
+    return country_name(a.get("country")) or "Canada"
+
+
+def for_country(data: dict, country: str | None) -> dict:
+    """The saved answers that are true for a job in `country`. Permission to work, sponsorship and pay belong to one country,
+    so for a job anywhere else (or somewhere unknown) they are left out and the person is asked."""
+    from ..world import country_name
+    a, home = data["answers"], home_country(data["answers"])
+    keep = lambda e: not _LOCAL_RX.search(str(e.get("q") or "")) or (e.get("country") or home) == country
+    out = {**data, "country": country, "extra": [e for e in data.get("extra") or [] if keep(e)]}
+    if country != home:
+        out["answers"] = {k: v for k, v in a.items() if k not in _LOCAL}
+        if country and country in {country_name(x.strip()) for x in str(a.get("work_countries") or "").split(",")}:
+            out["answers"].update(authorized="Yes", sponsorship="No")
+    return out
+
+
+def groups_for(country: str) -> list[tuple[str, str, list[dict]]]:
+    """The questions, worded for the country the person lives in."""
+    if country == "Canada":
+        return GROUPS
+    from ..world import CURRENCY
+    the = "the " + country if country in ("United States", "United Kingdom", "Netherlands", "Philippines", "United Arab Emirates") else country
+    word = lambda t: t.replace("Government of Canada", "Government").replace("in Canada", f"in {the}").replace("(CAD)", f"({CURRENCY.get(country, 'USD')})") if t else t
+    return [(title, help_, [{**q, "label": word(q["label"])} for q in qs]) for title, help_, qs in GROUPS]
+
+
+def remember(data: dict, question: str, answer: str, country: str | None) -> None:
+    """Keep an answer. One about permission to work or pay is kept for the job's country only."""
+    local = country if country and _LOCAL_RX.search(question) else None
+    data["extra"] = [e for e in data["extra"] if e["q"] != question or e.get("country") != local] + [
+        {"q": question, "a": answer, **({"country": local} if local else {})}]
+
+
 def applies(q: dict, a: dict) -> bool:
     """Does this question concern this person? A permit date doesn't for a citizen, nor a work term for someone not studying."""
     return not q["when"] or str(a.get(q["when"][0]) or "") in q["when"][1]
@@ -173,12 +217,18 @@ def save(p: Profile, data: dict) -> None:
     f.chmod(0o600)
 
 
+def _lives_in(contact: dict) -> str | None:
+    from ..classify import parse_location
+    place = ", ".join(str(contact[k]) for k in ("city", "province", "country") if contact.get(k))
+    return parse_location(place).country if place else None
+
+
 def suggestions(master: dict) -> dict:
     """What the resume already says. Shown in the form for the person to confirm, never the legal questions."""
     c = master.get("contact") or {}
     name = str(c.get("name") or "").split()
     edu = (master.get("education") or [{}])[0] or {}
-    out = {"first_name": name[0] if name else "", "last_name": " ".join(name[1:]), "country": "Canada",
+    out = {"first_name": name[0] if name else "", "last_name": " ".join(name[1:]), "country": _lives_in(c),
            "source": "Company website", "phone_type": "Mobile", "degree": edu.get("title") or edu.get("credential"),
            "school": edu.get("school") or edu.get("company"), "gpa": edu.get("gpa"), "graduation": edu.get("end"),
            "worked_for": ", ".join(str(e["company"]) for e in master.get("experience") or [] if e.get("company"))}
@@ -243,11 +293,20 @@ def direct(q: dict, data: dict) -> str | None:
         if _plain(e.get("q")) in (label, _plain(tidy(q["label"])[:600])) and str(e.get("a") or "").strip():
             v = str(e["a"])
             return (pick(q["options"], v) if q["options"] else v)
+    asked = WORK_IN.fullmatch(label)
+    if asked:
+        from ..world import country_name
+        here = data.get("country") or home_country(a)
+        if not (country_name(asked.group(1)) == here or _THIS_COUNTRY.fullmatch(asked.group(1))) or not a.get("authorized"):
+            return None
+        return pick(q["options"], a["authorized"]) if q["options"] else a["authorized"]
     if label in ("name", "full name", "your name", "full legal name", "legal name"):
         return f"{a.get('first_name', '')} {a.get('last_name', '')}".strip() or None
     if re.fullmatch(r"(current |your )?location( city)?", label) and not q["options"]:
         place = [a.get("city"), a.get("province"), a.get("country")]
         return ", ".join(str(x) for x in place) if all(place) else None
+    if "canada" in label and data.get("country", "Canada") != "Canada" and _LOCAL_RX.search(label):
+        return None
     for key, d in ALL.items():
         if d["pat"] and re.fullmatch(d["pat"], label):
             v = str(a.get(key) or "").strip() if applies(d, a) else ""
@@ -261,11 +320,12 @@ def direct(q: dict, data: dict) -> str | None:
     return None
 
 
-def ask_later(data: dict, q: dict, company: str) -> None:
+def ask_later(data: dict, q: dict, company: str, country: str | None = None) -> None:
     """Put a question nobody has answered on the profile page, once."""
     label = tidy(q["label"])
     if label and not any(_plain(x["q"]) == _plain(label) for x in data["pending"]):
-        data["pending"].append({"q": label[:600], "options": q["options"] if len(q.get("options") or []) <= 40 else [], "company": company})
+        data["pending"].append({"q": label[:600], "options": q["options"] if len(q.get("options") or []) <= 40 else [], "company": company,
+                                **({"country": country} if country and _LOCAL_RX.search(label) else {})})
         data["pending"] = data["pending"][-60:]
 
 

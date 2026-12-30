@@ -84,6 +84,7 @@ class Item:
     score: float = 0.0
     sort: str = ""
     rank: int = 0        # the person's own order, when they set one
+    side: dict = field(default_factory=dict)     # centered style: right, under, under_right, note
 
 
 @dataclass
@@ -121,6 +122,7 @@ class ResumeDoc:
     portfolio: str = ""
     activities_heading: str = ""
     licences: list[str] = field(default_factory=list)   # healthcare: registrations/licences only
+    style: str = "standard"                             # or "centered": see kit.use_style
 
     def all_bullets(self):
         for kind, items in self.items.items():
@@ -375,7 +377,7 @@ def contact_line(contact: dict, include_portfolio: bool = True) -> str:
 def to_sections(doc: ResumeDoc) -> list[dict]:
     out = []
     for key in doc.order:
-        h = HEADINGS[key]
+        h = "Work Experience" if key == "experience" and doc.style == "centered" else HEADINGS[key]
         if key == "summary" and doc.summary:
             out.append({"kind": "summary", "heading": h, "text": doc.summary})
         elif key == "skills" and doc.skill_groups:
@@ -393,13 +395,19 @@ def to_sections(doc: ResumeDoc) -> list[dict]:
                         line, sub = ", ".join(x for x in (it.head, it.sub, it.dates) if x), ""
                     elif key == "projects" and sub and len(f"{line} | {sub}") <= 90:
                         line, sub = f"{line} | {sub}", ""
+                    if doc.style == "centered":
+                        s = it.side
+                        entries.append({"line": it.head, "right": s.get("right") or "", "sub": s.get("under") or "",
+                                        "sub_right": s.get("under_right") or "", "note": s.get("note") or "",
+                                        "bullets": [b.text for b in it.bullets]})
+                        continue
                     entries.append({"line": line, "sub": sub, "bullets": [b.text for b in it.bullets]})
                 out.append({"kind": "items", "heading": heading, "entries": entries})
         elif key == "licences" and (doc.licences or doc.certifications):
             out.append({"kind": "list", "heading": h, "entries": doc.licences or doc.certifications})
         elif key == "certifications" and doc.certifications and \
                 not (doc.layout == "healthcare" and not doc.licences):   # never list the same items twice
-            if doc.layout == "student" and len(doc.certifications) > 2:  # leave the page for projects
+            if doc.layout == "student" and len(doc.certifications) > 2 and doc.style != "centered":  # leave the page for projects
                 out.append({"kind": "text", "heading": h, "text": " | ".join(doc.certifications)})
             else:
                 out.append({"kind": "list", "heading": h, "entries": doc.certifications})
@@ -434,6 +442,10 @@ def drop_lowest(doc: ResumeDoc, pages: int = 1) -> bool:
         items.remove(min(items, key=lambda it: it.score))
         return True
 
+    if doc.style == "centered":
+        return (thin(exp, 5) or thin(proj, 4) or drop_item(proj, 4) or thin(proj, 3) or thin(exp, 4) or thin(proj, 2) or drop_item(proj, 2)
+                if pages > 1 else False) or (pages == 1 and (
+                thin(exp + proj, 3) or drop_item(proj, 3) or thin(proj, 2) or thin(exp, 2) or drop_item(proj, 2) or thin(proj, 1) or thin(exp, 1)))
     if pages > 1 and (thin(exp, 5) or thin(proj, 3) or drop_item(vol, 0) or drop_item(proj, 4) or thin(proj, 2)
                       or thin(exp, 4) or drop_item(proj, 2)):
         return True                              # two pages: every job keeps at least 4 bullets

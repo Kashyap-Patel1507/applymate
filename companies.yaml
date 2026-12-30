@@ -357,6 +357,7 @@ companies:
   key: canadian-tire-corporation
   sectors:
   - retail
+  - automotive
   regions:
   - national
   priority: 1
@@ -1732,7 +1733,17 @@ companies:
   - national
   priority: 2
   careers_url: https://www.atkinsrealis.com/en/careers
-  boards: []
+  boards:
+  - ats: workday
+    tenant: slihrms
+    wd: 3
+    site: Careers
+    kind: corporate
+    verified: false
+    verified_note: 'RobotsDisallowed: https://slihrms.wd3.myworkdayjobs.com/wday/cxs/slihrms/Careers/jobs: robots.txt HTTP
+      429; treated as disallow for now'
+    verified_at: null
+    source: discovered
   verified: false
   discovery_notes:
   - 'fetch failed https://www.atkinsrealis.com/en/stylesheets/shared/header-search.css?revision=2ccc773f-46e7-41f1-a449-8e89130a46bb:
@@ -1743,6 +1754,7 @@ companies:
     404'
   - 'fetch failed https://www.atkinsrealis.com/en/stylesheets/shared/jobs-feed.css?revision=1567b734-1a86-4b05-bc9d-bc1a1201a448:
     https://www.atkinsrealis.com/en/stylesheets/shared/jobs-feed.css?revision=1567b734-1a86-4b05-bc9d-bc1a1201a448: HTTP 404'
+  updated_at: '2026-12-29T19:29:20+00:00'
 - name: ATS Corporation
   key: ats-corporation
   sectors:
@@ -2483,11 +2495,20 @@ companies:
   - 'ON'
   priority: 2
   careers_url: https://www.definityfinancial.com/careers
-  boards: []
-  verified: false
+  boards:
+  - ats: oracle
+    host: hdks.fa.ca2.oraclecloud.com
+    site: Careers
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (1 sample job)
+    verified_at: '2026-12-29T19:22:26+00:00'
+    source: discovered
+  verified: true
   discovery_notes:
   - 'fetch failed https://www.definityfinancial.com/careers: https://www.definityfinancial.com/careers: HTTP 403'
   - no supported ATS link found; consider an html_jsonld board
+  updated_at: '2026-12-29T19:29:21+00:00'
 - name: Descartes Systems
   key: descartes-systems
   sectors:
@@ -8247,3 +8268,2264 @@ companies:
     source: manual
   verified: true
   updated_at: '2026-12-07T20:10:41+00:00'
+- name: Kal Tire
+  key: kal-tire
+  sectors:
+  - automotive
+  - retail
+  regions:
+  - national
+  priority: 2
+  careers_url: https://www.kaltire.com/en/careers/
+  boards:
+  - ats: jobvite
+    token: kaltire
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (1 sample job)
+    verified_at: '2026-12-29T19:22:06+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T19:29:19+00:00'
+- name: Fountain Tire
+  key: fountain-tire
+  sectors:
+  - automotive
+  - retail
+  regions:
+  - national
+  priority: 2
+  careers_url: https://www.fountaintire.com/careers
+  boards:
+  - ats: icims
+    host: careersen-fountaintire.icims.com
+    kind: corporate
+    verified: false
+    verified_note: 'RobotsDisallowed: https://careersen-fountaintire.icims.com/jobs/search?ss=1&in_iframe=1&pr=0: robots.txt
+      unreachable (ConnectionError); not fetching'
+    verified_at: null
+    source: discovered
+  - ats: icims
+    host: corporate-fountaintire.icims.com
+    kind: corporate
+    verified: false
+    verified_note: 'RobotsDisallowed: https://corporate-fountaintire.icims.com/jobs/search?ss=1&in_iframe=1&pr=0: robots.txt
+      unreachable (ConnectionError); not fetching'
+    verified_at: null
+    source: discovered
+  verified: false
+  updated_at: '2026-12-29T19:29:19+00:00'
+- name: Coast Capital
+  key: coast-capital
+  sectors:
+  - banking
+  regions:
+  - national
+  priority: 2
+  careers_url: https://www.coastcapitalsavings.com/careers
+  boards:
+  - ats: successfactors
+    host: careers.coastcapitalsavings.com
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (1 sample job)
+    verified_at: '2026-12-29T19:22:23+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T19:29:21+00:00'
+- name: Stripe
+  key: stripe
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/stripe
+  boards:
+  - ats: greenhouse
+    token: stripe
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (720 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: OpenAI
+  key: openai
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/openai
+  boards:
+  - ats: ashby
+    token: openai
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (874 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Notion
+  key: notion
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/notion
+  boards:
+  - ats: ashby
+    token: notion
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (174 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Airbnb
+  key: airbnb
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/airbnb
+  boards:
+  - ats: greenhouse
+    token: airbnb
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (196 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Palantir
+  key: palantir
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/palantir
+  boards:
+  - ats: lever
+    token: palantir
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (315 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Ramp
+  key: ramp
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/ramp
+  boards:
+  - ats: ashby
+    token: ramp
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (178 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Databricks
+  key: databricks
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/databricks
+  boards:
+  - ats: greenhouse
+    token: databricks
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (686 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Cloudflare
+  key: cloudflare
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/cloudflare
+  boards:
+  - ats: greenhouse
+    token: cloudflare
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (534 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Binance
+  key: binance
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/binance
+  boards:
+  - ats: lever
+    token: binance
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (4 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Paytm
+  key: paytm
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/paytm
+  boards:
+  - ats: lever
+    token: paytm
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (188 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Linear
+  key: linear
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/linear
+  boards:
+  - ats: ashby
+    token: linear
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (31 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: GitLab
+  key: gitlab
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/gitlab
+  boards:
+  - ats: greenhouse
+    token: gitlab
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (244 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Meesho
+  key: meesho
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/meesho
+  boards:
+  - ats: lever
+    token: meesho
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (62 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Figma
+  key: figma
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/figma
+  boards:
+  - ats: greenhouse
+    token: figma
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (152 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Coinbase
+  key: coinbase
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/coinbase
+  boards:
+  - ats: greenhouse
+    token: coinbase
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (211 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Supabase
+  key: supabase
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/supabase
+  boards:
+  - ats: ashby
+    token: supabase
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (76 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Replit
+  key: replit
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/replit
+  boards:
+  - ats: ashby
+    token: replit
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (31 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Robinhood
+  key: robinhood
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/robinhood
+  boards:
+  - ats: greenhouse
+    token: robinhood
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (217 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Perplexity
+  key: perplexity
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/perplexity
+  boards:
+  - ats: ashby
+    token: perplexity
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (153 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Reddit
+  key: reddit
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/reddit
+  boards:
+  - ats: greenhouse
+    token: reddit
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (167 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: CRED
+  key: cred
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/cred
+  boards:
+  - ats: lever
+    token: cred
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (12 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Veeva Systems
+  key: veeva-systems
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/veeva
+  boards:
+  - ats: lever
+    token: veeva
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (869 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: ElevenLabs
+  key: elevenlabs
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/elevenlabs
+  boards:
+  - ats: ashby
+    token: elevenlabs
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (67 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Asana
+  key: asana
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/asana
+  boards:
+  - ats: greenhouse
+    token: asana
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (117 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Synthesia
+  key: synthesia
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/synthesia
+  boards:
+  - ats: ashby
+    token: synthesia
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (14 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: MongoDB
+  key: mongodb
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/mongodb
+  boards:
+  - ats: greenhouse
+    token: mongodb
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (432 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Lovable
+  key: lovable
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/lovable
+  boards:
+  - ats: ashby
+    token: lovable
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (72 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Datadog
+  key: datadog
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/datadog
+  boards:
+  - ats: greenhouse
+    token: datadog
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (374 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Elastic
+  key: elastic
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/elastic
+  boards:
+  - ats: greenhouse
+    token: elastic
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (298 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Vanta
+  key: vanta
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/vanta
+  boards:
+  - ats: ashby
+    token: vanta
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (37 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Twilio
+  key: twilio
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/twilio
+  boards:
+  - ats: greenhouse
+    token: twilio
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (111 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Sentry
+  key: sentry
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/sentry
+  boards:
+  - ats: ashby
+    token: sentry
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (32 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: SpaceX
+  key: spacex
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/spacex
+  boards:
+  - ats: greenhouse
+    token: spacex
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (3627 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: N26
+  key: n26
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/n26
+  boards:
+  - ats: greenhouse
+    token: n26
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (16 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: PostHog
+  key: posthog
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/posthog
+  boards:
+  - ats: ashby
+    token: posthog
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (6 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: HelloFresh
+  key: hellofresh
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/hellofresh
+  boards:
+  - ats: greenhouse
+    token: hellofresh
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (321 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Docker
+  key: docker
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/docker
+  boards:
+  - ats: ashby
+    token: docker
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (28 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Swile
+  key: swile
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/swile
+  boards:
+  - ats: lever
+    token: swile
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (25 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Monzo
+  key: monzo
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/monzo
+  boards:
+  - ats: greenhouse
+    token: monzo
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (60 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Harvey
+  key: harvey
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/harvey
+  boards:
+  - ats: ashby
+    token: harvey
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (324 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Adyen
+  key: adyen
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/adyen
+  boards:
+  - ats: greenhouse
+    token: adyen
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (191 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Plaid
+  key: plaid
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/plaid
+  boards:
+  - ats: ashby
+    token: plaid
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (123 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Celonis
+  key: celonis
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/celonis
+  boards:
+  - ats: greenhouse
+    token: celonis
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (247 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Zapier
+  key: zapier
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/zapier
+  boards:
+  - ats: ashby
+    token: zapier
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (1 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Contentful
+  key: contentful
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/contentful
+  boards:
+  - ats: greenhouse
+    token: contentful
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (12 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Match Group
+  key: match-group
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/matchgroup
+  boards:
+  - ats: lever
+    token: matchgroup
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (64 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Zoox
+  key: zoox
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/zoox
+  boards:
+  - ats: lever
+    token: zoox
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (284 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Groww
+  key: groww
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/groww
+  boards:
+  - ats: greenhouse
+    token: groww
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (8 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Razorpay
+  key: razorpay
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/razorpaysoftwareprivatelimited
+  boards:
+  - ats: greenhouse
+    token: razorpaysoftwareprivatelimited
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (25 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: ClickUp
+  key: clickup
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/clickup
+  boards:
+  - ats: ashby
+    token: clickup
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (37 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Nium
+  key: nium
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/nium
+  boards:
+  - ats: lever
+    token: nium
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (40 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Zscaler
+  key: zscaler
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/zscaler
+  boards:
+  - ats: greenhouse
+    token: zscaler
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (311 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Canonical
+  key: canonical
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/canonical
+  boards:
+  - ats: greenhouse
+    token: canonical
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (319 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Anthropic
+  key: anthropic
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/anthropic
+  boards:
+  - ats: greenhouse
+    token: anthropic
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (737 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Waymo
+  key: waymo
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/waymo
+  boards:
+  - ats: greenhouse
+    token: waymo
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (292 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Instacart
+  key: instacart
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/instacart
+  boards:
+  - ats: greenhouse
+    token: instacart
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (69 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: DoorDash
+  key: doordash
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/doordashusa
+  boards:
+  - ats: greenhouse
+    token: doordashusa
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (395 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Photoroom
+  key: photoroom
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/photoroom
+  boards:
+  - ats: ashby
+    token: photoroom
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (7 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Affirm
+  key: affirm
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/affirm
+  boards:
+  - ats: greenhouse
+    token: affirm
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (199 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Brex
+  key: brex
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/brex
+  boards:
+  - ats: greenhouse
+    token: brex
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (283 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Kraken
+  key: kraken
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/kraken.com
+  boards:
+  - ats: ashby
+    token: kraken.com
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (46 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Outreach
+  key: outreach
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/outreach
+  boards:
+  - ats: lever
+    token: outreach
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (14 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Block
+  key: block
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/block
+  boards:
+  - ats: greenhouse
+    token: block
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (170 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Trainline
+  key: trainline
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/trainline
+  boards:
+  - ats: ashby
+    token: trainline
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (29 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Roku
+  key: roku
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/roku
+  boards:
+  - ats: greenhouse
+    token: roku
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (89 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Toast
+  key: toast
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/toast
+  boards:
+  - ats: greenhouse
+    token: toast
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (297 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Samsara
+  key: samsara
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/samsara
+  boards:
+  - ats: greenhouse
+    token: samsara
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (314 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Snowflake
+  key: snowflake
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/snowflake
+  boards:
+  - ats: ashby
+    token: snowflake
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (392 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Gopuff
+  key: gopuff
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/gopuff
+  boards:
+  - ats: lever
+    token: gopuff
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (759 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: UiPath
+  key: uipath
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/uipath
+  boards:
+  - ats: ashby
+    token: uipath
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (105 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Peloton
+  key: peloton
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/peloton
+  boards:
+  - ats: greenhouse
+    token: peloton
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (57 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Duolingo
+  key: duolingo
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/duolingo
+  boards:
+  - ats: greenhouse
+    token: duolingo
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (61 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Epic Games
+  key: epic-games
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/epicgames
+  boards:
+  - ats: greenhouse
+    token: epicgames
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (105 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Toptal
+  key: toptal
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/toptal
+  boards:
+  - ats: lever
+    token: toptal
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (10 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Back Market
+  key: back-market
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.ashbyhq.com/backmarket
+  boards:
+  - ats: ashby
+    token: backmarket
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (23 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Riot Games
+  key: riot-games
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/riotgames
+  boards:
+  - ats: greenhouse
+    token: riotgames
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (189 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Houzz
+  key: houzz
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/houzz
+  boards:
+  - ats: lever
+    token: houzz
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (9 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: SumUp
+  key: sumup
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/sumup
+  boards:
+  - ats: greenhouse
+    token: sumup
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (310 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Coupa
+  key: coupa
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/coupa
+  boards:
+  - ats: lever
+    token: coupa
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (39 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Trade Republic
+  key: trade-republic
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/traderepublicbank
+  boards:
+  - ats: greenhouse
+    token: traderepublicbank
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (37 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Deliveroo
+  key: deliveroo
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/deliveroo
+  boards:
+  - ats: greenhouse
+    token: deliveroo
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (179 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Contentsquare
+  key: contentsquare
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/contentsquare
+  boards:
+  - ats: lever
+    token: contentsquare
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (18 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: BlaBlaCar
+  key: blablacar
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/blablacar
+  boards:
+  - ats: lever
+    token: blablacar
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (9 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Tripadvisor
+  key: tripadvisor
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/tripadvisor
+  boards:
+  - ats: greenhouse
+    token: tripadvisor
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (25 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: HubSpot
+  key: hubspot
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/hubspotjobs
+  boards:
+  - ats: greenhouse
+    token: hubspotjobs
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (31 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Intercom
+  key: intercom
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/intercom
+  boards:
+  - ats: greenhouse
+    token: intercom
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (187 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Sysdig
+  key: sysdig
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/sysdig
+  boards:
+  - ats: lever
+    token: sysdig
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (43 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Squarespace
+  key: squarespace
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/squarespace
+  boards:
+  - ats: greenhouse
+    token: squarespace
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (28 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Farfetch
+  key: farfetch
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/farfetch
+  boards:
+  - ats: lever
+    token: farfetch
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (49 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Vercel
+  key: vercel
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/vercel
+  boards:
+  - ats: greenhouse
+    token: vercel
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (82 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Grafana Labs
+  key: grafana-labs
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/grafanalabs
+  boards:
+  - ats: greenhouse
+    token: grafanalabs
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (92 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Cockroach Labs
+  key: cockroach-labs
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/cockroachlabs
+  boards:
+  - ats: greenhouse
+    token: cockroachlabs
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (7 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: WeRide
+  key: weride
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://jobs.lever.co/weride
+  boards:
+  - ats: lever
+    token: weride
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (4 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Scale AI
+  key: scale-ai
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/scaleai
+  boards:
+  - ats: greenhouse
+    token: scaleai
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (151 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Verkada
+  key: verkada
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/verkada
+  boards:
+  - ats: greenhouse
+    token: verkada
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (366 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Anduril Industries
+  key: anduril-industries
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/andurilindustries
+  boards:
+  - ats: greenhouse
+    token: andurilindustries
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (2642 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Rocket Lab
+  key: rocket-lab
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/rocketlab
+  boards:
+  - ats: greenhouse
+    token: rocketlab
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (596 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Relativity Space
+  key: relativity-space
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/relativity
+  boards:
+  - ats: greenhouse
+    token: relativity
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (335 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Flexport
+  key: flexport
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/flexport
+  boards:
+  - ats: greenhouse
+    token: flexport
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (235 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: InMobi
+  key: inmobi
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/inmobi
+  boards:
+  - ats: greenhouse
+    token: inmobi
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (55 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Sigmoid
+  key: sigmoid
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/sigmoid
+  boards:
+  - ats: greenhouse
+    token: sigmoid
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (46 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Coupang
+  key: coupang
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/coupang
+  boards:
+  - ats: greenhouse
+    token: coupang
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (670 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Careem
+  key: careem
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/careem
+  boards:
+  - ats: greenhouse
+    token: careem
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (7 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Jumia
+  key: jumia
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/jumia
+  boards:
+  - ats: greenhouse
+    token: jumia
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (25 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Moniepoint
+  key: moniepoint
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/moniepoint
+  boards:
+  - ats: greenhouse
+    token: moniepoint
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (48 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Jamf
+  key: jamf
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/jamf
+  boards:
+  - ats: greenhouse
+    token: jamf
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (21 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Orchard
+  key: orchard
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/orchard
+  boards:
+  - ats: greenhouse
+    token: orchard
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (32 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Oscar Health
+  key: oscar-health
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/oscar
+  boards:
+  - ats: greenhouse
+    token: oscar
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (164 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: One Medical
+  key: one-medical
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/onemedical
+  boards:
+  - ats: greenhouse
+    token: onemedical
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (278 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Zocdoc
+  key: zocdoc
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/zocdoc
+  boards:
+  - ats: greenhouse
+    token: zocdoc
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (64 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Omada Health
+  key: omada-health
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/omadahealth
+  boards:
+  - ats: greenhouse
+    token: omadahealth
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (25 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Ginkgo Bioworks
+  key: ginkgo-bioworks
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/ginkgobioworks
+  boards:
+  - ats: greenhouse
+    token: ginkgobioworks
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (16 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Glossier
+  key: glossier
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/glossier
+  boards:
+  - ats: greenhouse
+    token: glossier
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (11 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Sweetgreen
+  key: sweetgreen
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/sweetgreen
+  boards:
+  - ats: greenhouse
+    token: sweetgreen
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (56 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Everlane
+  key: everlane
+  sectors:
+  - tech
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/everlane
+  boards:
+  - ats: greenhouse
+    token: everlane
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (28 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Jane Street
+  key: jane-street
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/janestreet
+  boards:
+  - ats: greenhouse
+    token: janestreet
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (212 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: IMC
+  key: imc
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/imc
+  boards:
+  - ats: greenhouse
+    token: imc
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (141 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: DRW
+  key: drw
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/drweng
+  boards:
+  - ats: greenhouse
+    token: drweng
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (138 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Jump Trading
+  key: jump-trading
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/jumptrading
+  boards:
+  - ats: greenhouse
+    token: jumptrading
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (58 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Tower Research Capital
+  key: tower-research-capital
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/towerresearchcapital
+  boards:
+  - ats: greenhouse
+    token: towerresearchcapital
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (87 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: Point72
+  key: point72
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/point72
+  boards:
+  - ats: greenhouse
+    token: point72
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (200 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'
+- name: AQR
+  key: aqr
+  sectors:
+  - banking
+  regions:
+  - international
+  priority: 3
+  careers_url: https://boards.greenhouse.io/aqr
+  boards:
+  - ats: greenhouse
+    token: aqr
+    kind: corporate
+    verified: true
+    verified_note: endpoint answered (42 jobs)
+    verified_at: '2026-12-29T22:06:37+00:00'
+    source: discovered
+  verified: true
+  updated_at: '2026-12-29T22:06:37+00:00'

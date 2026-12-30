@@ -345,3 +345,35 @@ def test_only_the_wrong_part_is_written_again():
     assert [r["bullets"] for r in out["experience"]] == [["a"], ["c"]] and out["cover_letter"] == ["x"] and out["skills"] == [1]
     good = {"experience": {"e0": list("abcd")}, "cover_letter": ["word " * 85] * 4}
     assert not kit.is_short(good, {"experience": [{}]}) and kit.is_short(good, {"experience": [{}, {}]})
+
+
+def test_centered_resume_follows_the_persons_rules(settings, db, fields, profile, monkeypatch):
+    from docx import Document
+    from applymate.config import dump_yaml
+    m = profile.master_resume()
+    m["confirmed_skills"] = {"Data": ["Snowflake", "Kafka"]}
+    m["projects"] = [{"name": n, "date": y, "tech": ["Python", "SQL"], "bullets": [f"Built the {n} {w} service in Python and SQL for students who compare many options"
+                      for w in ("import", "search", "report")]} for n, y in (("Alpha", "2024"), ("Beta", "2025"), ("Gamma", "2026"))]
+    dump_yaml(m, profile.path("master_resume.yaml"))
+    profile.data["resume_rules"] = {"style": "centered", "project_order": ["Gamma", "Beta", "Alpha"], "earliest_start": "2027-05"}
+    own = [b for b in m["experience"][0]["bullets"]]
+    plan = {"summary": "Analyst with SQL and Power BI work. Holds a CPA designation.", "keywords": ["Snowflake", "dashboards", "made up"], "gaps": [],
+            "skills": [{"group": "Data", "items": ["SQL", "Snowflake", "dbt"]}, {"group": "Tools", "items": ["Power BI"]}, {"group": "More", "items": ["Python"]}],
+            "experience": [{"id": "e0", "focus": "Power BI Dashboards", "bullets": own}, {"id": "e1", "focus": "Kafka Lead", "bullets": []}],
+            "projects": [{"id": f"p{i}", "bullets": m["projects"][i]["bullets"]} for i in (0, 2, 1)], "cover_letter": []}
+    monkeypatch.setattr(llm, "backend", lambda s=None: "api")
+    monkeypatch.setattr(llm, "call_claude", lambda *a, **k: plan)
+    res = tailor_job(settings, db, profile, _job(db, settings, fields))
+    text = "\n".join(p.extract_text() for p in PdfReader(res["resume_path"]).pages)
+    heads = [text.index(h) for h in ("SUMMARY", "SKILLS", "EDUCATION", "WORK EXPERIENCE", "PROJECTS")]
+    assert heads == sorted(heads) and text.index("Gamma") < text.index("Beta") < text.index("Alpha")
+    assert "(Power BI Dashboards)" in text and "Kafka" not in text and "Snowflake" in text and "dbt" not in text and "CPA" not in text
+    d = Document(str(kit_info(res["folder"])["files"]["resume_docx"]))
+    assert not d.tables and d.paragraphs[0].alignment == 1 and any("\t" in p.text for p in d.paragraphs)
+    assert kit_info(res["folder"])["jobs"][0]["title"] == "Data Analyst Co-op"         # forms get the real title alone
+    # a real extra skill is never credited to a job
+    ck = kit.Checker(m, Facts(m), ["Snowflake"], "", [])
+    assert "Snowflake" in ck.bullet("Built Snowflake reports for managers", m["experience"][0])
+    early = _job(db, settings, fields, title="Data Analyst Co-op (January 2027)", body=JD + "\nStarts January 2027. 4 month work term.")
+    with pytest.raises(TailorError, match="starts in January 2027"):
+        tailor_job(settings, db, profile, early)

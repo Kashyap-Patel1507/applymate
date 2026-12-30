@@ -14,11 +14,16 @@ class FetchContext:
     http: HttpClient
     settings: object
     keywords: list[str] = field(default_factory=list)     # union of profiles' target titles
-    country: str = "Canada"
+    countries: list[str] = field(default_factory=list)    # empty: every country
     # (board_key, external_id) -> True when we already have this job's description stored
     have_detail: Callable[[str, str], bool] = lambda b, e: False
     dry_run: bool = False
     max_jobs: int | None = None                           # debugging cap per board
+
+
+    @property
+    def worldwide(self) -> bool:
+        return self.countries != ["Canada"]
 
 
 class AdapterError(Exception):
@@ -28,6 +33,7 @@ class AdapterError(Exception):
 class Adapter:
     name: str = "base"
     employer_ats: bool = True        # False for aggregators (discovery only)
+    newest_abroad: bool = False      # reads all Canadian jobs, but only the newest ones elsewhere
     required: tuple[str, ...] = ()   # board config keys that must be present
 
     def __init__(self) -> None:

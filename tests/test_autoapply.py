@@ -52,7 +52,7 @@ def test_only_the_same_question_gets_the_saved_answer():
 def task(settings, profile, **job):
     r = settings.root / "Resume.pdf"
     r.write_bytes(b"%PDF-1.4 resume for this job")
-    return runner.Task(settings, profile, {"id": 1, "title": "Data Analyst", "company": "Acme", "source": "greenhouse", **job},
+    return runner.Task(settings, profile, {"id": 1, "title": "Data Analyst", "company": "Acme", "source": "greenhouse", "country": "Canada", **job},
                        "We use SQL.", {"skills": ["SQL"]}, r, None, approve=lambda: "yes")
 
 
@@ -156,6 +156,17 @@ def test_fills_in_and_sends_a_form(settings, profile, site, tmp_path):
     for part in ('name="first"\r\n\r\nJordan', 'name="last"\r\n\r\nLee', "jordan@example.com", "resume for this job", 'name="age"\r\n\r\ny',
                  'name="addr"\r\n\r\n1 Main St, Windsor, Ontario N9A 1A1', 'name="auth"\r\n\r\nyes', 'name="sponsor"\r\n\r\nNo', 'name="priv"\r\n\r\non'):
         assert part in got[0], part
+
+
+@chrome
+def test_a_form_sent_with_a_plain_apply_button(settings, profile, site, tmp_path, monkeypatch):
+    H, got, url = site
+    monkeypatch.setitem(globals(), "FORM", FORM.replace("<button>Submit application</button>", '<span role=button onclick="document.forms[0].requestSubmit()">Apply</span>'))
+    t = task(settings, profile)
+    t.approve = lambda: "no"
+    assert go(t, url, tmp_path)[0][0] == "cancelled" and got == []               # never without the person's Submit
+    (state, note), seen = go(task(settings, profile), url, tmp_path)
+    assert state == "submitted" and "review" in seen and len(got) == 1, note
 
 
 @chrome
@@ -553,6 +564,38 @@ def test_nothing_is_sent_until_the_person_presses_submit(settings, profile, site
     t = task(settings, profile)
     t.approve = lambda: "no"
     assert go(t, url, tmp_path)[0][0] == "cancelled" and got == []
+
+
+SLOW_LISTS = """<body><div id=hear><label for=q1>How did you hear about us?*</label><input id=q1 role=combobox OWN1 onclick="show('q1')"></div>
+<div><label for=q2>Gender*</label><input id=q2 role=combobox OWN2 onclick="show('q2')"></div>
+<div><label for=q3>Which group?*</label><input id=q3 role=combobox OWN3 onclick="show('q3')"></div><div id=pop></div><script>
+const L = {q1: ['No Selection', 'LinkedIn', 'Other'], q2: ['No Selection', 'Female', 'Other'], q3: ['No Selection', 'Inuit', 'Other']};
+let last = 0;
+function show(id) { const me = ++last; setTimeout(() => { if (me === last) pop.innerHTML = `<ul id=${id}_list>` + L[id].map(o => `<li role=option onclick="${id}.value='${o}';pop.innerHTML=''">${o}</li>`).join('') + '</ul>'; }, 600); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && CLOSES) { const me = last; setTimeout(() => { if (me === last) pop.innerHTML = ''; }, 600); } });
+</script>"""
+
+
+@chrome
+@pytest.mark.parametrize("own", [True, False])
+@pytest.mark.parametrize("closes", ["true", "false"])
+def test_a_slow_list_is_never_read_for_the_next_question(own, closes):
+    from playwright.sync_api import sync_playwright
+    html = SLOW_LISTS.replace("CLOSES", closes)
+    for i in "123":
+        html = html.replace(f"OWN{i}", f"aria-controls=q{i}_list" if own else "")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = b.new_page()
+            page.set_content(html)
+            qs = runner.scan(page.main_frame)
+            assert [x["options"][1] for x in qs] == ["LinkedIn", "Female", "Inuit"]
+            for x in qs:
+                runner.fill(page.main_frame, x, ["Other"])           # in every list: a click in the wrong one would show
+            assert [page.input_value(f"#q{i}") for i in "123"] == ["Other"] * 3
+        finally:
+            b.close()
 
 
 @chrome

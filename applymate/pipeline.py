@@ -112,23 +112,55 @@ def oldest_first(db: DB, boards) -> list[tuple[dict, dict]]:
     return sorted(boards, key=last_read)
 
 
+def due(db: DB, boards, fresh_minutes: float) -> list[tuple[dict, dict]]:
+    """Leave out boards read within `fresh_minutes`, and ones that failed three times in a row and were tried today."""
+    row = {r["board_key"]: r for r in db.q("SELECT board_key, last_status, needs_fixing,"
+                                           " (julianday('now') - julianday(last_run_at)) * 1440 AS age FROM board_health")}
+
+    def wanted(cb) -> bool:
+        c, b = cb
+        r = row.get(f"{b['ats']}:{c['name']}:{get_adapter(b['ats']).board_id(b)}")
+        if not r or r["age"] is None:
+            return True
+        return r["age"] >= (1440 if r["needs_fixing"] else fresh_minutes if r["last_status"] == "ok" else 0)
+    return [x for x in boards if wanted(x)]
+
+
+def set_aside_unconfirmed(db: DB, board_keys: list[str], days: float) -> int:
+    """Jobs of a site that can't be read any more, last seen there more than `days` ago, may be long gone. They leave the
+    lists until the site lists them again (the same state as a job seen only on a job board)."""
+    n = 0
+    with db.tx() as conn:
+        for k in board_keys:
+            n += conn.execute("UPDATE jobs SET status='unverified' WHERE status='open' AND julianday('now') - julianday(last_seen) > ?"
+                              " AND id IN (SELECT job_id FROM job_sources WHERE board_key=? AND active=1)", (days, k)).rowcount
+    return n
+
+
 def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
               company: str | None = None, source: str | None = None,
               profile_ids: list[str] | None = None, dry_run: bool = False,
               keywords: list[str] | None = None, max_jobs: int | None = None,
-              workers: int | None = None) -> RunResult:
+              workers: int | None = None, fresh_minutes: float = 0) -> RunResult:
     http = http or HttpClient.from_settings(settings)
     fields = load_fields(settings)
     with _COMPANIES_LOCK:
         companies = load_companies(settings)
     profiles = [p for p in list_profiles(settings) if not profile_ids or p.id in profile_ids]
     kw = profile_keywords(profiles, keywords)
-    allow_outside = any(p.data.get("allow_outside_canada") for p in profiles)
+    from .world import country_name
+    only = [country_name(str(c)) or str(c) for c in settings.get("fetch", "countries", default=[]) or []]     # empty: everywhere
+    if only != ["Canada"]:                                     # postings set aside while only Canada was read
+        db.x("DELETE FROM skipped_postings WHERE reason='outside Canada'")
+    per_pass = int(settings.get("fetch", "new_details_per_pass", default=200))
     started = now_iso()
     run_id = db.x("INSERT INTO runs (started_at, dry_run, args_json) VALUES (?,?,?)",
                   (started, int(dry_run), json.dumps({"company": company, "source": source,
                                                       "profiles": profile_ids, "keywords": keywords}))).lastrowid
     boards = oldest_first(db, select_boards(settings, companies, company, source))
+    if fresh_minutes:
+        boards = due(db, boards, fresh_minutes)
+    failed_keys: list[str] = []
     log.info("run start", extra={"data": {"run_id": run_id, "boards": len(boards), "dry_run": dry_run}})
     results: list[BoardStats] = []
     verified_now: list[tuple[str, dict]] = []
@@ -143,10 +175,10 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
         adapter = get_adapter(b["ats"])
         st = BoardStats(source=b["ats"], company=c["name"], board=adapter.board_id(b))
         bkey = adapter.board_key(c, b)
-        ctx = FetchContext(http=http, settings=settings, keywords=kw, dry_run=dry_run, max_jobs=max_jobs,
+        ctx = FetchContext(http=http, settings=settings, keywords=kw, dry_run=dry_run, max_jobs=max_jobs, countries=only,
                            have_detail=lambda bk, e: have_detail(db, bk, e) or was_skipped(db, bk, e))
         seen: set[str] = set()
-        partial = False
+        partial, opened = False, 0
         try:
             for raw in adapter.fetch(ctx, c, b):
                 st.fetched += 1
@@ -167,6 +199,9 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                         continue
                     if was_skipped(db, raw.board_key, raw.external_id):
                         continue
+                    if opened >= per_pass:                     # a big site takes several passes and doesn't hold up the others
+                        continue
+                    opened += 1
                     try:
                         raw = adapter.fetch_detail(ctx, raw)
                     except Blocked:
@@ -179,9 +214,9 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                 if not raw.title:
                     continue
                 cl = classify(raw, fields)
-                if not cl.canada and not allow_outside:
+                if only and not {l.country for l in cl.locations} & set(only) and cl.primary.country not in only:
                     if opened_page and not dry_run:
-                        mark_skipped(db, raw.board_key, raw.external_id, "outside Canada")
+                        mark_skipped(db, raw.board_key, raw.external_id, "outside " + ", ".join(only))
                     continue
                 st.kept += 1
                 if dry_run:
@@ -204,7 +239,7 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                     settings.get("fetch", "workday", "max_full_board", default=2500)):
                 partial = True
             if not dry_run and adapter.employer_ats:
-                st.closed = close_missing(db, bkey, seen, partial=partial)
+                st.closed = close_missing(db, bkey, seen, partial=partial, newest_abroad=adapter.newest_abroad and ctx.worldwide)
             st.status = "ok" if st.fetched else "empty"
             if not b.get("verified") and st.fetched:
                 verified_now.append((c["name"], b))
@@ -221,6 +256,8 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
             st.status, st.error_msg = "error", f"{type(e).__name__}: {e}"[:300]
             st.errors += 1
             log.error("adapter crash", extra={"data": {"board": bkey, "tb": traceback.format_exc()[-2000:]}})
+        if st.status != "ok":
+            failed_keys.append(bkey)
         log.info("board done", extra={"data": {"board": bkey, **{k: getattr(st, k) for k in (
             "fetched", "new", "updated", "closed", "kept", "errors", "status")}}})
         return st
@@ -236,6 +273,10 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                    new_job_ids=[i for b in results for i in b.new_ids],
                    updated_job_ids=[i for b in results for i in b.updated_ids])
     record_health(settings, db, rr, dry_run)
+    if failed_keys and not dry_run:
+        gone = set_aside_unconfirmed(db, failed_keys, float(settings.get("fetch", "unconfirmed_after_days", default=14)))
+        if gone:
+            log.info("set aside: not confirmed", extra={"data": {"jobs": gone}})
     if verified_now and not dry_run:
         with _COMPANIES_LOCK:
             mark_verified(settings, verified_now)
@@ -368,9 +409,8 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
 
 
 def recheck_locations(db, source: str | None = None, dry_run: bool = False) -> list[dict]:
-    """Close stored jobs that the current location rules no longer place in Canada (for example
-    "San Jose, CA, US" once read as Canada). Their postings are marked as skipped so the next
-    fetch doesn't reopen them. Returns the affected jobs."""
+    """Move stored jobs that were placed in Canada by mistake (for example "San Jose, CA, US") to the country the current
+    location rules give. Returns the affected jobs."""
     rows = db.q("SELECT id, company, title, location_raw, source FROM jobs"
                 " WHERE status IN ('open','unverified') AND country='Canada'"
                 + (" AND source=?" if source else ""), (source,) if source else ())
@@ -382,18 +422,16 @@ def recheck_locations(db, source: str | None = None, dry_run: bool = False) -> l
             bad.append(j)
     if not dry_run:
         for j in bad:
-            for s in db.q("SELECT board_key, external_id FROM job_sources WHERE job_id=?", (j["id"],)):
-                mark_skipped(db, s["board_key"], s["external_id"], "outside Canada")
-            with db.tx() as conn:
-                conn.execute("DELETE FROM job_sources WHERE job_id=?", (j["id"],))
-                conn.execute("UPDATE jobs SET status='closed', closed_at=? WHERE id=?", (now_iso(), j["id"]))
+            locs = [parse_location(x) for x in j["location_raw"].split(" | ") if x.strip()]
+            db.x("UPDATE jobs SET city=?, province=?, country=?, locations_json=?, updated_at=? WHERE id=?",
+                 (locs[0].city, locs[0].province, locs[0].country, json.dumps([l.label() for l in locs]), now_iso(), j["id"]))
     return bad
 
 
 def relabel(settings, db, dry_run: bool = False) -> list[dict]:
-    """Work out job type, seniority and experience again for stored open jobs, from their saved descriptions.
+    """Work out job type, seniority, experience and field again for stored open jobs, from their saved descriptions.
     Jobs whose details were lost when a description failed to load get everything back. Returns what changed."""
-    from .classify import classify, classify_seniority
+    from .classify import classify, classify_field, classify_seniority, parse_location
     from .config import load_fields
     from .models import RawJob
     from .store import read_jd
@@ -401,6 +439,10 @@ def relabel(settings, db, dry_run: bool = False) -> list[dict]:
     for j in db.q("SELECT * FROM jobs WHERE status='open'"):
         jd = read_jd(j)
         if not jd:
+            if j["field"] not in fields:             # its field was split up and there is only a title to go by
+                f, scores = classify_field(j["title"], "", fields)
+                out.append({"id": j["id"], "company": j["company"], "title": j["title"], "old": {"field": j["field"]},
+                            "new": {"field": f, "field_scores_json": json.dumps(scores)}})
             continue
         body = jd.split("\n---\n", 1)[-1]
         # a stored student label may be the mistake, so it isn't used as a hint
@@ -416,6 +458,9 @@ def relabel(settings, db, dry_run: bool = False) -> list[dict]:
         given = j["seniority"] != "junior" and classify_seniority(j["title"], j["job_type"], j["yoe_min"], None) != j["seniority"]
         if not given or "student" in (c.seniority, j["seniority"]):
             new["seniority"] = c.seniority
+        # the field changes when its rules did; a department only the first fetch knew may have settled an unclear one
+        if c.field != "other" and max(c.field_scores.values(), default=0) >= 2 or j["field"] not in fields:
+            new |= {"field": c.field, "field_scores_json": json.dumps(c.field_scores)}
         if lost:
             new |= {"field": c.field, "field_scores_json": json.dumps(c.field_scores),
                     "credentials_json": json.dumps(c.credentials), "flags_json": json.dumps(c.flags),
@@ -426,6 +471,11 @@ def relabel(settings, db, dry_run: bool = False) -> list[dict]:
         if c.job_type != j["job_type"]:
             new |= {"term_start": c.term_start, "term_length_months": c.term_lengths[0] if c.term_lengths else None,
                     "term_lengths_json": json.dumps(c.term_lengths)}
+        if not j["province"] and j["location_raw"]:                      # a place that couldn't be read before
+            locs = [parse_location(x, "Canada") for x in j["location_raw"].split(" | ")]
+            best = next((l for l in locs if l.province), None)
+            if best:
+                new |= {"city": best.city, "province": best.province, "locations_json": json.dumps([l.label() for l in locs])}
         diff = {k: v for k, v in new.items() if v != j.get(k)}
         if diff:
             out.append({"id": j["id"], "company": j["company"], "title": j["title"], "new": diff,
