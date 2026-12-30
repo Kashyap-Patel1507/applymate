@@ -1,0 +1,30 @@
+Run #42
+  adp              boards=2    fetched=39     kept=22     new=21    errors=0    blocked=0 robots=0
+  amazon           boards=1    fetched=2321   kept=2321   new=1974  errors=0    blocked=0 robots=0
+  ashby            boards=35   fetched=3455   kept=3455   new=3050  errors=0    blocked=0 robots=0
+  bamboohr         boards=2    fetched=23     kept=23     new=23    errors=0    blocked=0 robots=0
+  dayforce         boards=6    fetched=0      kept=0      new=0     errors=0    blocked=6 robots=0
+  eightfold        boards=2    fetched=0      kept=0      new=0     errors=0    blocked=0 robots=2
+  greenhouse       boards=87   fetched=21593  kept=21593  new=20683 errors=0    blocked=0 robots=0
+  icims            boards=21   fetched=0      kept=0      new=0     errors=0    blocked=0 robots=21
+  internlist       boards=1    fetched=1489   kept=200    new=159   errors=0    blocked=0 robots=0
+  jobvite          boards=4    fetched=152    kept=45     new=40    errors=0    blocked=0 robots=0
+  lever            boards=25   fetched=2888   kept=2888   new=2797  errors=0    blocked=0 robots=0
+  oracle           boards=13   fetched=6868   kept=932    new=849   errors=0    blocked=0 robots=0
+  sitemap_jsonld   boards=4    fetched=1792   kept=391    new=391   errors=2    blocked=0 robots=0
+  smartrecruiters  boards=5    fetched=0      kept=0      new=0     errors=0    blocked=0 robots=5
+  successfactors   boards=42   fetched=5148   kept=1949   new=1864  errors=1    blocked=0 robots=11
+  taleo            boards=36   fetched=1175   kept=558    new=131   errors=0    blocked=0 robots=0
+  ultipro          boards=1    fetched=0      kept=0      new=0     errors=0    blocked=0 robots=1
+  workable         boards=8    fetched=289    kept=289    new=108   errors=0    blocked=0 robots=0
+  workday          boards=70   fetched=1069   kept=604    new=213   errors=0    blocked=44 robots=12
+Needs fixing (failed/empty 3+ runs in a row):
+  successfactors:Aecon:www.aecon.com: empty 
+  successfactors:Cascades:jobs.cascades.com: empty 
+  successfactors:Halton Region:www.halton.ca: empty 
+  successfactors:Hydro-Quebec:www.hydroquebec.com: not_found https://www.hydroquebec.com/search/?q=&locationsearch=Canada&startrow=0: HTTP 404
+  successfactors:IESO:www.ieso.ca: empty 
+  successfactors:Skyworks:careers.skyworksinc.com: empty 
+  successfactors:Teck Resources:www.teck.com: empty 
+  successfactors:University of Guelph:www.uoguelph.ca: empty 
+  workable:NFI Group:arboc: empty 
