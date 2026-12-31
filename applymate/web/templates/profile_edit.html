@@ -44,6 +44,10 @@
     </div>
     {{ countries_field(p.data.countries) }}
     <label class="chk"><input type="checkbox" name="anywhere_in_canada" value="1" {{ 'checked' if p.data.anywhere_in_canada }}> Open to jobs anywhere in those countries, not only near the places above</label>
+    <label>Country the Jobs page opens with <select name="browse_country">
+      <option value="auto">From my location{{ ' (' ~ here ~ ')' if here }}</option><option value="any" {{ 'selected' if p.data.browse_country == 'any' }}>All countries</option>
+      {% for c in COUNTRIES %}<option {{ 'selected' if p.data.browse_country == c }}>{{ c }}</option>{% endfor %}</select>
+      <span class="muted sm">Your location comes from this computer's time zone. It isn't sent anywhere else.</span></label>
     <fieldset><legend>Flag jobs that ask for</legend>{% for k, t in PF.FLAGS %}<label class="chk"><input type="checkbox" name="flags" value="{{ k }}" {{ 'checked' if k in look.flags }}> {{ t }}</label>{% endfor %}</fieldset>
     <fieldset><legend>Alerts</legend>
       <label>Send to <input name="notify_email" type="email" value="{{ look.notify.email or '' }}"></label>

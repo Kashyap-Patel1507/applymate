@@ -1,4 +1,5 @@
 import os
+import time
 import yaml
 
 from applymate.pipeline import run_fetch
@@ -95,3 +96,16 @@ def test_closed_jobs_do_not_force_a_full_rescore(settings, db, fields, profile):
     db.x("UPDATE jobs SET status='closed' WHERE id=?", (a["id"],))
     db.x("UPDATE profile_jobs SET computed_at='2020-01-01T00:00:00+00:00' WHERE job_id=?", (a["id"],))
     assert score_profile(settings, db, profile) == 0
+
+
+def test_a_job_that_opens_again_does_not_rescore_the_others(settings, db, fields, profile):
+    from applymate.pipeline import score_profile
+    from test_matching import job_row
+    ids = [job_row(db, settings, fields, f"Data Analyst {n}", "## Requirements\n- SQL", company=f"Co {n}")[0]["id"] for n in range(3)]
+    for name in ("profile.yaml", "master_resume.yaml"):
+        os.utime(profile.path(name), (1_700_000_000, 1_700_000_000))
+    assert score_profile(settings, db, profile) == 3
+    db.x("UPDATE profile_jobs SET computed_at='2020-01-01T00:00:00+00:00' WHERE job_id=?", (ids[0],))
+    assert score_profile(settings, db, profile) == 1                       # only the one that is out of date
+    os.utime(profile.path("profile.yaml"), (time.time() + 3600,) * 2)
+    assert score_profile(settings, db, profile) == 3                       # a changed profile: all of them

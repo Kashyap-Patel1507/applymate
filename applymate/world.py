@@ -16,6 +16,14 @@ COUNTRIES: list[str] = sorted(v[0] for v in _ISO.values())
 CURRENCY: dict[str, str] = {v[0]: v[2] for v in _ISO.values()}
 ISO2: dict[str, str] = {v[0]: k for k, v in _ISO.items()}
 
+_ZONES: dict[str, str] = json.loads((Path(__file__).parent / "data" / "timezones.json").read_text(encoding="utf-8"))     # public tz database
+
+
+def country_of_zone(zone: str | None) -> str | None:
+    """The country a computer is in, by its time zone: 'America/Toronto' -> 'Canada'. Works without asking anyone else."""
+    return _ISO[_ZONES[zone]][0] if zone in _ZONES else None
+
+
 US_STATES: dict[str, str] = dict(p.split(":") for p in (
     "AL:Alabama AK:Alaska AZ:Arizona AR:Arkansas CA:California CO:Colorado CT:Connecticut DE:Delaware FL:Florida GA:Georgia "
     "HI:Hawaii ID:Idaho IL:Illinois IN:Indiana IA:Iowa KS:Kansas KY:Kentucky LA:Louisiana ME:Maine MD:Maryland MA:Massachusetts "

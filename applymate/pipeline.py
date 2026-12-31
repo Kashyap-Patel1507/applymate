@@ -374,19 +374,16 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
     m = ProfileMatcher(profile, settings)
     mtime = max((profile.path(f).stat().st_mtime for f in ("profile.yaml", "master_resume.yaml")
                  if profile.path(f).exists()), default=0)
-    # open jobs only: closed ones are never rescored, so counting them would mean rescoring everything forever
-    last = db.one("SELECT MIN(p.computed_at) AS t FROM profile_jobs p JOIN jobs j ON j.id=p.job_id"
-                  " WHERE p.profile_id=? AND j.status='open'", (profile.id,))
-    stale = force or not last or not last["t"] or \
-        datetime.fromisoformat(last["t"]).timestamp() < mtime
+    # job by job: a job that opens again after a long time must not cause all the others to be scored again
+    changed = datetime.fromtimestamp(mtime, timezone.utc).isoformat()
     if only_ids:
         jobs = db.q(f"SELECT * FROM jobs WHERE id IN ({','.join('?' * len(only_ids))})", only_ids)
-    elif stale:
+    elif force:
         jobs = db.q("SELECT * FROM jobs WHERE status='open'")
     else:
         jobs = db.q("SELECT j.* FROM jobs j LEFT JOIN profile_jobs p ON p.job_id=j.id AND p.profile_id=?"
                     " WHERE j.status='open' AND (p.job_id IS NULL OR p.computed_at < j.updated_at"
-                    " OR p.computed_at < j.first_seen)", (profile.id,))
+                    " OR p.computed_at < j.first_seen OR p.computed_at < ?)", (profile.id, changed))
     now = now_iso()
     # work the scores out first: the database stays locked only while they are written
     scored = [(j, m.evaluate(j, read_jd(j))) for j in jobs]

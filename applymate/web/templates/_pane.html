@@ -27,7 +27,7 @@
     <button class="ac-opt auto" data-auto {{ 'disabled' if auto_busy }}>
       <span class="ac-ico" aria-hidden="true">⚡</span>
       <b>Auto apply</b>
-      <span class="sm muted">Builds a resume for this job, fills in the form with your saved answers, then shows it to you. It's sent when you press Submit. {% if not auto_open %}{{ j.company }} needs an account: sign in yourself in the window that opens, and ApplyMate does the rest.{% endif %}</span>
+      <span class="sm muted">Builds a resume for this job, fills in the form with your saved answers, then shows it to you. It's sent when you press Submit. {% if not auto_open %}{{ j.company }} needs an account: sign in yourself when its page opens, and ApplyMate does the rest.{% endif %}</span>
     </button>
     <div class="ac-auto sm" data-auto-state="{{ auto.state if auto }}" data-busy="{{ 1 if auto_busy else 0 }}" aria-live="polite">{% if auto %}{{ auto.note }}{% endif %}</div>
     <div class="ac-opts">

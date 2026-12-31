@@ -113,6 +113,7 @@ dashboard:
 
 auto_apply:                 # only on this computer; never when require_login is on
   enabled: true
+  screen: one_window        # the job page and the chat together in ApplyMate; two_windows: a Chrome window with the chat beside it
   show_browser: true        # needed to solve a CAPTCHA or finish a form yourself
   daily_limit: 25           # applications in 24 hours, per person
 

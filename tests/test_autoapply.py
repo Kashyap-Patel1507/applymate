@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from applymate.autoapply import answers as A, history, runner, service
-from applymate.autoapply.room import Room, command
+from applymate.autoapply.room import Room, command, on_screen
+from applymate.autoapply.view import Screen, View
 from applymate.docs import llm
 from test_matching import job_row
 from test_web import csrf_of, local  # noqa: F401
@@ -644,7 +645,8 @@ def test_queue_rules_and_answers_page(local, db, settings, profile, monkeypatch)
         calls.append(task.resume)
         return "submitted", "ok"
     auto = c.app.state.auto
-    auto.run = fake
+    auto.run, saved, put = fake, [], auto._set
+    monkeypatch.setattr(auto, "_set", lambda *a: (saved.append((a[2], next(iter(auto.rooms.values()))[2].closed)), put(*a)))
     decide = lambda send: c.post(f"/p/jordan/job/{jid}/auto/decide", data={"csrf": tok, "send": send}).json()["ok"]
     assert not decide("1")                                                               # nothing is on preview
     db.x("INSERT INTO auto_applications (profile_id, job_id, state, note) VALUES ('jordan',?,'review','')", (jid,))
@@ -655,6 +657,7 @@ def test_queue_rules_and_answers_page(local, db, settings, profile, monkeypatch)
     db.x("DELETE FROM auto_applications")
     assert send()["ok"]
     auto.q.join()
+    assert saved[-1] == ("submitted", False) and all(r.closed for _p, _j, r in auto.rooms.values())     # the chat closes after the result is known
     assert len(calls) == 1 and calls[0].is_file() and "Acme" in calls[0].name            # the resume built for this job
     assert c.get(f"/p/jordan/job/{jid}/auto").json()["state"] == "submitted"
     assert db.one("SELECT status FROM applications WHERE job_id=?", (jid,))["status"] == "applied"
@@ -664,3 +667,102 @@ def test_queue_rules_and_answers_page(local, db, settings, profile, monkeypatch)
     assert "Check your email" in send()["error"]
     db.x("UPDATE auto_applications SET state='submitting'")                               # stopped while sending
     assert service.Service(settings, db).state("jordan", jid)["state"] == "unconfirmed"
+
+
+@chrome
+def test_the_page_is_used_inside_applymate(settings, profile, site, tmp_path, monkeypatch):
+    H, got, url = site
+    H.extra = "<select id=z name=colour><option>Pick one<option>Red<option>Blue</select>"
+    t, step, page = task(settings, profile), [], []
+    t.view, first = View(), runner._run
+    t.view.watchers = 1
+    monkeypatch.setattr(runner, "_run", lambda p, *a: (page.append(p), first(p, *a))[1])
+    assert not t.view.push([{"k": "text", "t": "x"}])                                    # ApplyMate is typing: hands off
+
+    def click(sel):
+        page[0].eval_on_selector(sel, "e => e.scrollIntoView({block: 'center'})")
+        b = page[0].locator(sel).bounding_box()
+        at = {"x": (b["x"] + b["width"] / 2) / t.view.width, "y": (b["y"] + b["height"] / 2) / t.view.height}
+        assert t.view.push([{"k": "down", **at}, {"k": "up", **at}])
+
+    def person():
+        step.append(1)
+        if len(step) == 1:
+            click("#b")
+            t.view.push([{"k": "key", "t": "End"}, *({"k": "text", "t": c} for c in "-Smith"), {"k": "paste", "t": "e"},
+                         {"k": "nonsense"}, {"k": "key", "t": "F12"}])
+        elif len(step) == 2:
+            click("#z")
+        elif len(step) == 3:
+            assert [o["t"] for o in t.view.menu["options"]] == ["Pick one", "Red", "Blue"]
+            t.view.push([{"k": "pick", "i": 2}])
+        elif len(step) == 4:
+            assert t.view.menu is None
+            return "yes"
+    t.approve = person
+    (state, note), seen = go(t, url, tmp_path)
+    assert state == "submitted", note
+    assert "Lee-Smithe" in got[0] and "Blue" in got[0]
+    assert t.view.n and t.view.image and not t.view.can and "127.0.0.1" in t.view.url
+    parts = {(p, q): a for p, q, a in t.parts}
+    assert parts[("Your details", "First Name")] == "Jordan" and parts[("Documents", "Resume")]
+
+
+def test_messages_fit_the_screen():
+    assert on_screen("Sign in or create your account on acme.com in the Chrome window. ApplyMate carries on.") == \
+        "Sign in or create your account on acme.com. ApplyMate carries on."
+    assert on_screen("Check it in the Chrome window, then") == "Check it on the page, then"
+    room = Room("Acme", View())
+    room.tell("Fix it in Chrome."), room.tell("I fixed it in Chrome", "you")
+    assert [x["text"] for x in room.lines] == ["Fix it on the page.", "I fixed it in Chrome"]
+
+
+def test_the_screen_and_its_live_page(local, db):  # noqa: F811
+    c, jid = local
+    auto, page = c.app.state.auto, f"/p/jordan/job/{jid}/apply"
+    assert c.get(page, follow_redirects=False).status_code == 303                        # nothing is running
+    room = Room("Acme", View())
+    auto.rooms = {room.token: ("jordan", jid, room)}
+    db.x("INSERT INTO auto_applications (profile_id, job_id, state, note) VALUES ('jordan',?,'review','')", (jid,))
+    assert room.token in c.get(page).text and c.get(f"/p/jordan/job/{jid}/auto").json()["open"] == page
+    do = lambda things, token=room.token, **h: c.post(f"/auto/{token}/do", content=json.dumps(things), headers=h)
+    typed = [{"k": "text", "t": "a"}]
+    assert do(typed, "wrong").status_code == 404 and c.get("/auto/wrong/live").status_code == 404
+    assert do(typed, origin="https://evil.example").status_code == 403
+    assert do(typed).json() == {"ok": False} and not room.view.todo                       # not the person's turn
+    room.view.can = True
+    assert do(typed).json() == {"ok": True} and list(room.view.todo) == typed
+    assert do("text").json() == {"ok": False} and do([1, {"k": 2}]).json() == {"ok": False}
+    room.parts += [("Your details", "City", "Windsor"), ("Your details", "City", "Toronto")]
+    assert c.get(f"/auto/{room.token}/state").json()["parts"] == [{"t": "Your details", "items": [{"q": "City", "a": "Toronto"}]}]
+    room.view.picture("QUJD", 800, 600)
+    room.closed = True
+    live = c.get(f"/auto/{room.token}/live").text
+    assert "data: QUJD" in live and "event: end" in live and room.view.watchers == 0
+    auto.rooms = {}
+    db.x("DELETE FROM auto_applications")
+    auto.settings.raw["auto_apply"] = {"screen": "two_windows"}
+    assert not auto.one_window()
+
+
+@chrome
+def test_chrome_stays_in_sight_until_the_screen_is_open(settings, tmp_path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    windows = []
+    monkeypatch.setattr(Screen, "_window", lambda self, state: windows.append(state))
+    with sync_playwright() as pw:
+        ctx = pw.chromium.launch_persistent_context(str(tmp_path / "c"), channel="chrome", headless=True)
+        view = View()
+        screen = Screen(ctx, view)
+        screen.tick()
+        assert view.shown and windows == []                      # no screen: the window is what they see
+        view.watchers = 1
+        screen.tick()
+        assert not view.shown and windows == ["minimized"]
+        view.watchers, screen.since = 0, time.monotonic() - 9
+        screen.tick()
+        assert not view.shown                                    # they looked away while it works: don't jump up
+        view.can = True
+        screen.tick()
+        assert view.shown and windows[-1] == "normal"            # but they are needed now
+        ctx.close()

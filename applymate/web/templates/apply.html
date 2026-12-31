@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import logo %}
+{% set active = 'jobs' %}
+{% block title %}Applying to {{ j.company }}{% endblock %}
+{% block bodyclass %}applying{% endblock %}
+{% block body %}
+<script src="/static/apply.js?v={{ asset_v }}" defer></script>
+<div class="ap" id="ap" data-token="{{ token }}" data-poll="/p/{{ p.id }}/job/{{ j.id }}/auto">
+  <div class="ap-left">
+    <section class="ap-job" aria-label="Job">
+      <div class="ap-what">
+        <ol class="ap-steps" id="steps" aria-label="Progress"><li>Resume</li><li>Application form</li><li>Your check</li><li>Sent</li></ol>
+        <div class="jc-head">{{ logo(j.company) }}
+          <div class="jc-names"><h1>{{ j.title }}</h1><div class="jc-co">{{ j.company }}{% if j.city %} · {{ j.city }}{% endif %}</div></div></div>
+      </div>
+      <div class="ap-act"><button class="btn ghost" id="end" data-say="End">End</button><button class="btn" id="pause" data-say="Pause">Pause</button>
+        <button class="btn primary" id="go" data-say="Continue" hidden>Continue</button><a class="btn" id="back" href="/p/{{ p.id }}/job/{{ j.id }}" hidden>Back to the job</a></div>
+    </section>
+    <section class="ap-site" aria-label="{{ j.company }}'s page">
+      <div class="ap-bar"><svg viewBox="0 0 14 16" aria-hidden="true"><rect x="1" y="7" width="12" height="8" rx="2" fill="currentColor"/><path d="M4 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span id="url">Opening the employer's page</span><span class="pill" id="whose"></span><button class="btn sm" id="chrome" hidden>Open in Chrome</button></div>
+      <p class="ap-hint" id="hint" role="status" hidden></p>
+      <div class="ap-page" id="page"><img id="shot" alt="{{ j.company }}'s application page. Click to use it, press Shift and Escape to leave it." tabindex="0" draggable="false" hidden>
+        <div class="ap-wait" id="wait"><span class="ap-spin" aria-hidden="true"></span><p id="waiting">Getting ready</p></div>
+        <div class="ap-menu" id="menu" role="listbox" aria-label="Choices" hidden></div></div>
+    </section>
+  </div>
+  <aside class="ap-chat" aria-label="Chat with ApplyMate">
+    <div class="ap-chead"><h2>Chat</h2><span class="pill" id="state" role="status">Starting</span></div>
+    <div class="ap-talk" id="talk">
+      <section class="ap-done" id="done" hidden><h3>Filled in so far</h3><div id="parts"></div></section>
+      <div id="log" aria-live="polite"></div>
+      <div id="now"></div>
+    </div>
+    <form id="chat"><input id="text" autocomplete="off" aria-label="Message ApplyMate" placeholder="Type a message"><button class="btn ink">Send</button></form>
+  </aside>
+</div>
+{% endblock %}

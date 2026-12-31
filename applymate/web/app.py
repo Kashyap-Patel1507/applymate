@@ -11,6 +11,7 @@ Security model:
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -20,11 +21,11 @@ import time
 import zipfile
 from datetime import date, datetime, timezone
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
-                               RedirectResponse, Response)
+                               RedirectResponse, Response, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from fastapi.templating import Jinja2Templates
@@ -48,7 +49,7 @@ from ..tracker import (STATUSES, TrackerError, applications_by_company, closing_
                        marks, record_submission, set_mark,
                        set_status, stats)
 from ..util import now_iso, today
-from ..world import COUNTRIES, country_list
+from ..world import COUNTRIES, country_list, country_name, country_of_zone
 from . import auth, md, profile_form
 from .ratelimit import RateLimiter
 
@@ -93,7 +94,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     env.filters["flag"] = flag_text
     env.filters["nice"] = _nice
     # a new address after every change, so browsers never keep an old script with a new page
-    env.globals["asset_v"] = hashlib.sha1(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js"))).hexdigest()[:10]
+    env.globals["asset_v"] = hashlib.sha1(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js", "live.js", "apply.js"))).hexdigest()[:10]
 
     # ------------------------------------------------------------------ helpers
     def user_of(request: Request) -> str | None:
@@ -353,7 +354,9 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     @app.get("/jobs", response_class=HTMLResponse)
     def public_jobs(request: Request):
         q = dict(request.query_params)
-        params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
+        first = first_country(request, q)
+        params = SearchParams.from_dict({k: v for k, v in with_country(q).items() if k not in PAGE_KEYS})
+        params.country = params.country or first
         params.limit = NO_LIMIT
         rows = search(db, settings, None, params, light=True)
         if q.get("hide_reposts"):
@@ -373,6 +376,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         except ValueError:
             sel = 0
         return render(request, "public_jobs.html", {**scan_info(), "open_drawer": bool(sel),
+            "first": first, "locate": "country" not in q,
             "rows": rows, "params": params, "q": q, "total": total, "page": page, "pages": pages, "sel": sel,
             "n_all": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"],
             "n_companies": db.one("SELECT COUNT(DISTINCT company_key) n FROM jobs WHERE status='open'")["n"],
@@ -436,7 +440,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
                      education: str = "", looking: str = "", details: str = ""):
         p = profile_for(request, pid)
         return render(request, "profile_edit.html", {
-            "p": p, "settings_note": {"ok": "Saved.", "bad": LINKEDIN_HELP}.get(linkedin),
+            "p": p, "here": here(request), "settings_note": {"ok": "Saved.", "bad": LINKEDIN_HELP}.get(linkedin),
             "settings_ok": linkedin == "ok", "history_note": "Saved." if history == "ok" else history[:300], "history_ok": history == "ok",
             "school_note": "Saved." if education == "ok" else education[:300], "school_ok": education == "ok",
             "look": profile_form.looking_for(p.data), "looking": looking[:300], "det": profile_form.details(connectors.read_master(p)),
@@ -545,10 +549,31 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     # ------------------------------------------------------------------ jobs
     APPLIED = ("applied", "assessment", "interview", "offer")
     TABS = ("matches", "all", "liked", "applied", "hidden", "flagged")
-    PAGE_KEYS = ("sort", "dir", "tab", "page", "sel", "hide_applied", "hide_reposts")
+    PAGE_KEYS = ("sort", "dir", "tab", "page", "sel", "hide_applied", "hide_reposts", "auto")
 
-    def _jobs_rows(p: Profile, q: dict, tab: str) -> tuple[list[dict], SearchParams]:
-        params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
+    def here(request: Request) -> str | None:
+        """The country the person's computer is in. The page puts its time zone in a cookie."""
+        return country_of_zone(unquote(request.cookies.get("tz", "")))
+
+    def first_country(request: Request, q: dict, p: Profile | None = None, tab: str = "all") -> str:
+        """The country to show before the person picks one: from their settings, else from where they are."""
+        if "country" in q or q.get("location") or tab not in ("matches", "all", "flagged"):
+            return ""
+        chosen = str(p.data.get("browse_country") or "") if p else ""
+        if chosen:
+            return "" if chosen == "any" else country_name(chosen) or ""
+        land = here(request) or ""
+        works = [country_name(str(c)) or str(c) for c in (p.data.get("countries") if p else None) or []]
+        return "" if tab != "all" and works and land not in works else land      # away from where they can work: an empty list helps nobody
+
+    def with_country(q: dict) -> dict:
+        """A place typed into the search beats the country ApplyMate had filled in."""
+        return {k: v for k, v in q.items() if not (k == "country" and q.get("location") and v == q.get("auto"))}
+
+    def _jobs_rows(p: Profile, q: dict, tab: str, first: str = "") -> tuple[list[dict], SearchParams]:
+        params = SearchParams.from_dict({k: v for k, v in with_country(q).items() if k not in PAGE_KEYS})
+        if first and (tab == "all" or [country_name(str(c)) for c in p.data.get("countries") or []] != [first]):    # else they are all there already
+            params.country = first
         params.limit = NO_LIMIT                    # sorted and split into pages later; cutting here would hide new jobs
         if tab in ("all", "liked", "applied", "hidden"):   # every open posting, scored for this profile
             rows = stored_list(db, p, params, closed_too=tab in ("liked", "applied"), light=True)
@@ -610,7 +635,9 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         p = profile_for(request, pid)
         q = dict(request.query_params)
         tab = q.get("tab") if q.get("tab") in TABS else "matches"
-        rows, params = _jobs_rows(p, q, tab)
+        first = first_country(request, q, p, tab)
+        rows, params = _jobs_rows(p, q, tab, first)
+        params.country = params.country or first
         sort = q.get("sort") if q.get("sort") in SORT_KEYS else "score"
         rows = _sort(rows, sort, q.get("dir", "asc" if sort in ("deadline", "company", "title") else "desc"))
         if params.keywords and sort == "score":      # a job named what was typed comes before one that mentions it
@@ -644,6 +671,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
                               (p.id,))["n"],
         }
         return render(request, "jobs.html", {**scan_info(), "p": p, "rows": rows, "params": params, "q": q, "tab": tab,
+                                             "first": first, "locate": "country" not in q and not p.data.get("browse_country"),
                                              "total": total, "page": page, "pages": pages, "sel": sel,
                                              "counts": counts, "n_flagged": counts["flagged"],
                                              "open_drawer": bool(pane), **(pane or {}),
@@ -940,14 +968,26 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
             auto.base = str(request.base_url).rstrip("/")
         except CantApply as e:
             return JSONResponse({"ok": False, "error": str(e), "setup": e.setup}, 200)
-        return JSONResponse({"ok": True})
+        return JSONResponse({"ok": True, "open": f"/p/{pid}/job/{job_id}/apply" if auto.one_window() else None})
+
+    @app.get("/p/{pid}/job/{job_id}/apply", response_class=HTMLResponse)
+    def auto_screen(request: Request, pid: str, job_id: int):
+        """The employer's page and the chat, together."""
+        p = profile_for(request, pid)
+        row, token = auto.state(p.id, job_id), auto.token(p.id, job_id)
+        if not auto.one_window() or not token and not (row and row["state"] in BUSY):
+            return RedirectResponse(f"/p/{pid}/job/{job_id}", 303)
+        j = db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
+        return render(request, "apply.html", {"p": p, "j": j, "token": token or ""})
 
     @app.get("/p/{pid}/job/{job_id}/auto")
     def auto_state(request: Request, pid: str, job_id: int):
         s = auto.state(profile_for(request, pid).id, job_id)
         if not s:
             return JSONResponse({"state": None})
-        out = {"state": s["state"], "note": s["note"], "busy": s["state"] in BUSY}
+        out = {"state": s["state"], "note": s["note"], "busy": s["state"] in BUSY, "token": auto.token(pid, job_id)}
+        if out["busy"] and auto.one_window():
+            out["open"] = f"/p/{pid}/job/{job_id}/apply"
         if s["state"] == "review":
             out["answers"] = [{"q": x["q"], "a": ", ".join(x["a"])[:1500]} for x in auto.shown.get((pid, job_id), [])]
         return JSONResponse(out)
@@ -972,6 +1012,56 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
             raise HTTPException(403, "cross-origin request refused")
         ok = auto.hear(token, text)
         return JSONResponse({"ok": ok}, 200 if ok else 404)
+
+    @app.get("/auto/{token}/live")
+    async def auto_live(request: Request, token: str):
+        """The employer's page as a stream of pictures, with what the person may do."""
+        view = auto.view(token)
+        if not view:
+            raise HTTPException(404, "this application has ended")
+
+        async def stream():
+            seen, told, quiet = -1, None, 0
+            view.watchers += 1
+            try:
+                async for part in pictures(seen, told, quiet):
+                    yield part
+            finally:
+                view.watchers -= 1
+
+        async def pictures(seen, told, quiet):
+            while not await request.is_disconnected():
+                closed = auto.over(token)
+                info, quiet = json.dumps(view.info()), quiet + 1
+                if info != told:
+                    told, quiet = info, 0
+                    yield f"event: info\ndata: {info}\n\n"
+                if view.n != seen and view.image:
+                    seen, quiet = view.n, 0
+                    yield f"data: {view.image}\n\n"
+                if closed:
+                    yield "event: end\ndata: 1\n\n"
+                    return
+                if quiet > 500:
+                    quiet = 0
+                    yield ": still here\n\n"
+                await asyncio.sleep(0.02)
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+    @app.post("/auto/{token}/do")
+    async def auto_do(request: Request, token: str):
+        """The person's clicks and typing, on their way to the employer's page. Never logged."""
+        origin = request.headers.get("origin")
+        if origin and urlparse(origin).netloc != request.url.netloc:
+            raise HTTPException(403, "cross-origin request refused")
+        view, body = auto.view(token), await request.body()
+        if not view:
+            raise HTTPException(404, "this application has ended")
+        try:
+            things = json.loads(body[:200_000])
+        except ValueError:
+            raise HTTPException(400, "not understood")
+        return JSONResponse({"ok": view.push(things)})
 
     @app.post("/p/{pid}/job/{job_id}/auto/decide")
     def auto_decide(request: Request, pid: str, job_id: int, csrf: str = Form(None), send: str = Form("")):

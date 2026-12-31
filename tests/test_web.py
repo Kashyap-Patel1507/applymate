@@ -508,3 +508,31 @@ def test_a_confirmed_skill_goes_to_the_job_it_was_used_in(local, settings):
     assert lack[0] in m["experience"][0]["tech"] and m["skills"]["Additional skills"] == [lack[0]] and lack[0] in p.data["skills"]
     assert f'value="{lack[0]}"' not in c.get(f"/p/jordan/job/{jid}").text and "Invented" not in str(m)
     assert c.post(url, data={"csrf": "x"}).status_code == 403
+
+
+def test_jobs_open_with_the_country_the_person_is_in(local, settings, db, fields):
+    from applymate.pipeline import score_profile
+    from applymate.profiles import load_profile
+    from applymate.world import country_of_zone
+    assert [country_of_zone(z) for z in ("America/Toronto", "Asia/Calcutta", "Europe/London", "UTC", "", None)] == ["Canada", "India", "United Kingdom", None, None, None]
+    c, _ = local
+    job_row(db, settings, fields, "Data Analyst", "## Requirements\n- SQL", loc="Mumbai, India", company="Mumbai Co")
+    score_profile(settings, db, load_profile(settings, "jordan"))
+    seen = lambda url: tuple(x in c.get(url).text for x in ("Acme Bank", "Mumbai Co"))
+    every = "/p/jordan/jobs?tab=all"
+    assert seen(every) == (True, True) and "data-locate" in c.get(every).text        # not known yet: everything
+    c.cookies.set("tz", "Asia%2FKolkata")
+    page = c.get(every).text
+    assert seen(every) == (False, True) and "Showing India, from your location" in page and 'value="India" selected' in page
+    assert seen("/jobs") == (False, True)
+    assert seen(every + "&country=any") == (True, True) and seen(every + "&country=Canada") == (True, False)      # what they pick wins
+    assert seen(every + "&country=India&auto=India&location=Windsor") == (True, False)                            # and so does a typed place
+    assert seen("/p/jordan/jobs") == (True, False)                                   # India isn't where this person can work
+    tok = csrf_of(c.get("/p/jordan/profile").text)
+    form = {"csrf": tok, "target_titles": "Data Analyst", "skills": "SQL", "countries": "Canada", "browse_country": "Canada"}
+    c.post("/p/jordan/profile", data=form)
+    assert seen(every) == (True, False) and "Showing Canada, from your settings" in c.get(every).text
+    c.post("/p/jordan/profile", data={**form, "browse_country": "any"})
+    assert seen(every) == (True, True)
+    c.post("/p/jordan/profile", data={**form, "browse_country": "auto"})
+    assert seen(every) == (False, True)

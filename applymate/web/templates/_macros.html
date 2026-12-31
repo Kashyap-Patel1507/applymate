@@ -62,7 +62,7 @@
 
 {% macro location(j) %}{% set raw = ((j.location_raw or '').split(' | ')[0]).split(', ') %}{% set town = j.city or (raw[0] | title if j.province and raw | length > 2 else '') %}{% set land = j.country if j.country and (j.country != 'Canada' or not (town or j.province)) else '' %}{{ [town, j.province, land] | select | join(', ') or (j.location_raw or '') }}{% set more = (j.locations or []) | length - 1 %}{% if more > 0 %} +{{ more }} more{% endif %}{% if j.work_mode == 'remote' %} (remote){% endif %}{% endmacro %}
 
-{% macro country_select(params, blank='Country') %}<select name="country" aria-label="Country" class="{{ 'set' if params.country }}"><option value="">{{ blank }}</option>{% set open = job_countries() %}{% if params.country and params.country not in open | map('first') | list %}<option selected>{{ params.country }}</option>{% endif %}{% for c, n in open %}<option value="{{ c }}" {{ 'selected' if params.country == c }}>{{ c }} ({{ n }})</option>{% endfor %}</select>{% endmacro %}
+{% macro country_select(params, blank='Country', every='') %}<select name="country" aria-label="Country" class="{{ 'set' if params.country }}"><option value="{{ every }}">{{ blank }}</option>{% set open = job_countries() %}{% if params.country and params.country not in open | map('first') | list %}<option selected>{{ params.country }}</option>{% endif %}{% for c, n in open %}<option value="{{ c }}" {{ 'selected' if params.country == c }}>{{ c }} ({{ n }})</option>{% endfor %}</select>{% endmacro %}
 
 {% macro currency_select(params) %}<select name="currency" aria-label="Currency of the minimum pay">{% for c in MONEY %}<option {{ 'selected' if pay_currency_of(params) == c }}>{{ c }}</option>{% endfor %}</select>{% endmacro %}
 

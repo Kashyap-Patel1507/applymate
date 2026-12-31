@@ -6,7 +6,7 @@ import re
 from ..matching import ELIGIBILITY_MAP
 from ..matching import pay_floor_currency
 from ..search import MONEY
-from ..world import country_list
+from ..world import COUNTRIES, country_list
 from ..profiles import JOB_TYPES, SENIORITIES, WORK_MODES
 
 FLAGS = [("citizenship", "Citizenship of the country"), ("permanent residence", "Permanent residence"), ("security clearance", "A security clearance"),
@@ -72,6 +72,11 @@ def save_looking_for(d: dict, form, fields) -> str:
                     "currency": form.get("pay_currency") if form.get("pay_currency") in MONEY else pay_floor_currency(d)} if amount else None
     if form.get("countries") is not None:
         d["countries"] = lands
+    first = str(form.get("browse_country") or "")
+    if first == "any" or first in COUNTRIES:
+        d["browse_country"] = first                # what the Jobs page opens with, instead of where the person is
+    elif form.get("browse_country") is not None:
+        d.pop("browse_country", None)
     picked = set(form.getlist("flags"))
     known = set().union(*(_kind(k) for k, _ in FLAGS))
     others = [f for f in d.get("work_eligibility_flags") or [] if not _kind(str(f)) & known]

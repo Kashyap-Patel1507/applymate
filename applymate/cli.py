@@ -653,7 +653,7 @@ def serve(app: App, host, port, scan) -> None:
                                     "watch", "--parent", str(os.getpid())])
     try:
         uvicorn.run(web, host=host, port=port, log_level="warning",
-                    proxy_headers=True, forwarded_allow_ips=trusted)
+                    proxy_headers=True, forwarded_allow_ips=trusted, timeout_graceful_shutdown=3)
     finally:
         if scanner:
             scanner.terminate()

@@ -99,3 +99,38 @@ def test_a_shared_provider_is_left_alone_after_too_many_requests():
     c._cooling["wd3.myworkdayjobs.com"] = (0.0, 300)         # the pause is over
     assert c.get("https://b.wd3.myworkdayjobs.com/jobs").status == 200
     assert c.cooling("other.example.com") == 0
+
+
+def test_a_refusal_is_not_repeated_and_is_remembered_after_a_restart(tmp_path):
+    db = tmp_path / "cache.db"
+    pages = {"a.wd3.myworkdayjobs.com/robots": Resp(200, "User-agent: *\nDisallow: /private\n"), "b.wd3.myworkdayjobs.com/robots": Resp(429, "busy"),
+             "a.wd3": Resp(429, "busy")}
+    c, _ = client(pages, cache_path=db)
+    for _ in range(2):
+        try:
+            c.get("https://a.wd3.myworkdayjobs.com/jobs")
+            assert False, "should stop"
+        except Blocked:
+            pass
+    assert len(c.session.calls) == 2                                            # the rules once, the page once
+    again, _ = client(pages, cache_path=db)
+    assert 290 < again.cooling("b.wd3.myworkdayjobs.com") <= 300
+    assert again.robots_status("https://a.wd3.myworkdayjobs.com/private")[0] is False and again.robots_status("https://a.wd3.myworkdayjobs.com/jobs")[0]
+    assert again.session.calls == []                                            # nothing had to be asked again
+    again._cooling.clear()
+    assert again.robots_status("https://b.wd3.myworkdayjobs.com/jobs")[0] is False
+    assert len(again.session.calls) == 1 and again.cooling("a.wd3.myworkdayjobs.com") > 290
+
+
+def test_a_provider_that_refused_gets_a_slower_pace_and_shorter_pauses_come_once():
+    c, sleeps = client({"/robots.txt": Resp(404), "/jobs": Resp(200, "{}")})
+    c.min_interval, key = 0.001, "wd3.myworkdayjobs.com"
+    c._cool(key), c._cool(key)
+    assert c._cooling[key][1] == 300                                            # one pause for refusals that come together
+    c._cooling[key] = (0.0, 1200)
+    for _ in range(3):
+        c.get("https://a.wd3.myworkdayjobs.com/jobs")
+    assert c._cooling[key][1] == 600 and max(sleeps) > 4
+    sleeps.clear()
+    c.get("https://a.wd10.myworkdayjobs.com/jobs")
+    assert max(sleeps, default=0) < 3                                           # its neighbour keeps the usual pace

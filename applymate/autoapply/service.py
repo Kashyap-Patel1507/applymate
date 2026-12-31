@@ -15,6 +15,7 @@ from ..tracker import record_submission, set_status
 from ..util import now_iso
 from . import answers, runner
 from .room import Room, command
+from .view import View
 
 log = get_logger("autoapply")
 BUSY = ("queued", "building", "login", "filling", "asking", "help", "paused", "review", "submitting", "captcha")
@@ -98,13 +99,34 @@ class Service:
         self.said[(pid, job_id)] = "yes" if send else "no"
         return True
 
+    def one_window(self) -> bool:
+        """The job page and the chat together in ApplyMate, or (two_windows) a Chrome window with the chat beside it."""
+        return self.settings.get("auto_apply", "screen", default="one_window") != "two_windows" \
+            and bool(self.settings.get("auto_apply", "show_browser", default=True))
+
+    def token(self, pid: str, job_id: int) -> str | None:
+        """The address of this person's running or just finished application."""
+        return next((t for t, (p, j, room) in self.rooms.items() if (p, j) == (pid, job_id) and room.view), None)
+
+    def view(self, token: str) -> View | None:
+        got = self.rooms.get(token)
+        return got[2].view if got else None
+
+    def over(self, token: str) -> bool:
+        got = self.rooms.get(token)
+        return not got or got[2].closed
+
     def panel(self, token: str) -> dict | None:
         got = self.rooms.get(token)
         if not got:
             return None
         pid, job_id, room = got
-        state = (self.state(pid, job_id) or {}).get("state")
-        return {"title": room.title, "state": state, "lines": room.lines, "closed": room.closed,
+        row = self.state(pid, job_id) or {}
+        state, parts = row.get("state"), {}
+        for part, q, a in list(room.parts):                 # the last answer to a question counts
+            parts.setdefault(part, {})[q] = a
+        return {"note": row.get("note") or "", "parts": [{"t": t, "items": [{"q": q, "a": a[:1500]} for q, a in x.items()]} for t, x in parts.items()],
+                "title": room.title, "state": state, "lines": room.lines, "closed": room.closed,
                 "question": {**room.questions[0], "options": [o for o in room.questions[0]["options"] if len(room.questions[0]["options"]) <= 40]}
                 if room.questions and state == "asking" else None,
                 "answers": [{"q": x["q"], "a": ", ".join(x["a"])[:1500]} for x in self.shown.get((pid, job_id), [])]
@@ -172,6 +194,8 @@ class Service:
                 log.error("auto apply crashed", extra={"data": {"job": job_id, "err": f"{type(e).__name__}: {e}"[:300]}})
                 cur = self.state(pid, job_id) or {}
                 maybe = cur.get("state") in ("submitting", "captcha")
+                for _p, _j, room in self.rooms.values():
+                    room.closed = True
                 self._set(pid, job_id, "unconfirmed" if maybe else "failed",
                           "Something went wrong while sending. Check your email before applying again." if maybe
                           else "Something went wrong before anything was sent.")
@@ -184,7 +208,7 @@ class Service:
         self.said.pop((pid, job_id), None)
 
         about = self.db.one("SELECT title, company FROM jobs WHERE id=?", (job_id,)) or {}
-        room = Room(f"{about.get('company', '')} · {about.get('title', '')}")
+        room = Room(f"{about.get('company', '')} · {about.get('title', '')}", View() if self.one_window() else None)
         self.rooms = {room.token: (pid, job_id, room)}      # one application runs at a time
 
         def say(state, note):
@@ -192,7 +216,7 @@ class Service:
                 self.said.pop((pid, job_id), None)
                 self.shown[(pid, job_id)] = list(task.filled)
             room.tell(note)
-            self._set(pid, job_id, state, note)
+            self._set(pid, job_id, state, room.words(note))
         p = load_profile(self.settings, pid)
         j = self.db.one("SELECT * FROM jobs WHERE id=?", (job_id,))
         src = self.db.one("SELECT external_id FROM job_sources WHERE job_id=? AND source=? AND is_employer_ats=1"
@@ -201,7 +225,9 @@ class Service:
         try:
             doc = tailor_job(self.settings, self.db, p, job_id)
         except (TailorError, RenderError) as e:
-            return say("failed", f"Couldn't build the resume: {e}")
+            say("failed", f"Couldn't build the resume: {e}")
+            room.closed = True
+            return
         folder = Path(doc["folder"])
         resume = Path(doc["resume_path"])                 # the one-page resume built for this job
         cover = Path(doc["cover_path"]) if doc.get("cover_path") else None
@@ -211,6 +237,7 @@ class Service:
         if form.is_file():
             task.texts = json.loads(form.read_text(encoding="utf-8")).get("jobs") or []
         task.room, task.panel_url = room, f"{self.base}/auto/{room.token}" if self.base else ""
+        task.view, task.parts = room.view, room.parts
         task.approve = lambda: self.said.get((pid, job_id))
         url = runner.form_url(j["source"], j["board"] or "", str(src.get("external_id") or ""), j["apply_url"])
         state, note = self.run(task, url, say, show=bool(self.settings.get("auto_apply", "show_browser", default=True)),
@@ -218,7 +245,9 @@ class Service:
                                shot=folder / "application_screenshot.png")
         (folder / "application_sent.json").write_text(json.dumps(
             {"state": state, "note": note, "at": now_iso(), "answers": task.filled}, ensure_ascii=False, indent=1), encoding="utf-8")
+        note = room.words(note)
         self._set(pid, job_id, state, note)
+        room.closed = True
         if state in SENT:
             record_submission(self.db, pid, job_id, "tailored", str(resume), str(task.cover) if task.cover else None)
         if state == "submitted":

@@ -69,6 +69,7 @@ SHARED_DOMAINS = ("myworkdayjobs.com", "myworkdaysite.com", "icims.com", "taleo.
 # Providers that ask for a slower pace than the usual one request per second (seconds between requests).
 SLOWER = {"myworkdayjobs.com": 2.0, "myworkdaysite.com": 2.0}
 COOL_FIRST, COOL_MAX = 300, 3600      # after "too many requests": leave the provider alone for 5 minutes, up to 1 hour
+CAREFUL, CAREFUL_FOR = 5.0, 86400     # a provider that refused us gets one request per 5 seconds for the next day
 
 
 def rate_key(host: str) -> str:
@@ -117,6 +118,8 @@ class HttpClient:
         self._host_last: dict[str, float] = {}
         self._robots: dict[str, tuple[float, RobotFileParser | None, str]] = {}
         self._cooling: dict[str, tuple[float, float]] = {}      # provider -> (until, length of the pause)
+        self._refused: dict[str, float] = {}                    # provider -> when it last refused (wall clock)
+        self._eased: set[str] = set()                           # its pause was already shortened since then
         self._global = threading.Lock()
         self._cache_path = cache_path
         self._cache_lock = threading.Lock()
@@ -125,6 +128,18 @@ class HttpClient:
             with sqlite3.connect(cache_path) as c:
                 c.execute("CREATE TABLE IF NOT EXISTS http_cache (key TEXT PRIMARY KEY, etag TEXT,"
                           " last_modified TEXT, body TEXT, status INTEGER, fetched_at REAL)")
+                c.execute("CREATE TABLE IF NOT EXISTS cooling (key TEXT PRIMARY KEY, until REAL, pause REAL, refused REAL)")
+                c.execute("CREATE TABLE IF NOT EXISTS robots (base TEXT PRIMARY KEY, at REAL, note TEXT, body TEXT)")
+                now = time.time()                # a restart must not forget who asked for a pause, nor ask for the rules again
+                for key, until, pause, refused in c.execute("SELECT key, until, pause, refused FROM cooling"):
+                    self._cooling[key] = (time.monotonic() + min(COOL_MAX, max(0.0, until - now)), min(COOL_MAX, pause))
+                    self._refused[key] = min(now, refused)
+                for base, at, note, body in c.execute("SELECT base, at, note, body FROM robots WHERE at > ?", (now - self.robots_ttl,)):
+                    rp = None
+                    if body is not None:
+                        rp = RobotFileParser()
+                        rp.parse(body.splitlines())
+                    self._robots[base] = (at, rp, note)
 
     @classmethod
     def from_settings(cls, settings, **kw) -> "HttpClient":
@@ -164,7 +179,29 @@ class HttpClient:
         if rate_key(host) in SHARED_DOMAINS and not self.cooling(host):
             pause = min(COOL_MAX, self._cooling.get(key, (0.0, COOL_FIRST / 2))[1] * 2)
             self._cooling[key] = (time.monotonic() + pause, pause)
+            self._refused[key] = time.time()
+            self._eased.discard(key)
+            self._keep_cooling(key)
             log.info("cooling down", extra={"data": {"host": key, "seconds": pause}})
+
+    def _keep_cooling(self, key: str) -> None:
+        if self._cache_path:
+            until, pause = self._cooling[key]
+            with self._cache_lock, sqlite3.connect(self._cache_path) as c:
+                c.execute("INSERT OR REPLACE INTO cooling VALUES (?,?,?,?)",
+                          (key, time.time() + max(0.0, until - time.monotonic()), pause, self._refused.get(key, 0.0)))
+
+    def _careful(self, key: str) -> None:
+        """Extra room between requests to a provider that refused us lately. Waited for outside the shared limiter,
+        so its neighbours aren't held up."""
+        if self.min_interval and time.time() - self._refused.get(key, 0.0) < CAREFUL_FOR:
+            with self._host_lock("careful:" + key):
+                wait = CAREFUL - (time.monotonic() - self._host_last.get("careful:" + key, 0.0))
+                if wait > 0:
+                    self._sleep(wait)
+                self._host_last["careful:" + key] = time.monotonic()
+            if self.cooling(key):                # refused someone else while this one waited
+                raise Blocked(f"{key} asked us to slow down; trying again later", 429)
 
     # ------------------------------------------------------------------ robots.txt
     def robots_status(self, url: str) -> tuple[bool, str]:
@@ -181,6 +218,9 @@ class HttpClient:
             rp, note = self._load_robots(base)
             cached = (time.time(), rp, note)
             self._robots[base] = cached
+            if self._cache_path and (rp is not None or note.startswith("allow")):
+                with self._cache_lock, sqlite3.connect(self._cache_path) as c:
+                    c.execute("INSERT OR REPLACE INTO robots VALUES (?,?,?,?)", (base, cached[0], note, getattr(rp, "source", None)))
         _, rp, note = cached
         if rp is None:
             if note.startswith("allow"):
@@ -191,6 +231,7 @@ class HttpClient:
 
     def _load_robots(self, base: str) -> tuple[RobotFileParser | None, str]:
         host = rate_key(urlsplit(base).netloc)
+        self._careful(cool_key(urlsplit(base).netloc))
         lock = self._host_lock(host)
         r = None
         for attempt in range(3):
@@ -201,7 +242,7 @@ class HttpClient:
                                          allow_redirects=True)
                 except requests.RequestException as e:
                     return None, f"robots.txt unreachable ({type(e).__name__}); not fetching"
-            if r.status_code != 429:
+            if r.status_code != 429 or host in SHARED_DOMAINS:       # asking again at once only makes it worse
                 break
         if r.status_code in (401, 403, 404, 410) or (400 <= r.status_code < 500 and r.status_code != 429):
             return None, f"allow (robots.txt HTTP {r.status_code})"
@@ -217,6 +258,7 @@ class HttpClient:
             return None, "allow (robots.txt is not a robots file)"
         rp = RobotFileParser()
         rp.parse(body.splitlines())
+        rp.source = body
         return rp, "parsed"
 
     # ------------------------------------------------------------------ cache
@@ -261,6 +303,7 @@ class HttpClient:
         extra_wait = 0.0
         last_err = ""
         while True:
+            self._careful(key)
             lock = self._host_lock(host)
             with lock:
                 self._wait_turn(host, extra_wait)
@@ -275,8 +318,10 @@ class HttpClient:
                     return Response(url, 200, cached[2], dict(r.headers), from_cache=True,
                                     not_modified=True)
                 if r.status_code < 400:
-                    if key in self._cooling and not self.cooling(key):
-                        self._cooling[key] = (0.0, max(COOL_FIRST / 2, self._cooling[key][1] / 2))   # recovering
+                    if key in self._cooling and key not in self._eased and not self.cooling(key):
+                        self._eased.add(key)     # recovering: the next pause is shorter, once, not with every answer
+                        self._cooling[key] = (0.0, max(COOL_FIRST / 2, self._cooling[key][1] / 2))
+                        self._keep_cooling(key)
                     if looks_like_challenge(r.text) and "json" not in r.headers.get("content-type", ""):
                         raise Blocked(f"{url}: bot challenge page returned; skipping", r.status_code)
                     if cache_key:
@@ -288,6 +333,9 @@ class HttpClient:
                     ra = _retry_after_seconds(r.headers.get("Retry-After"))
                     if ra is not None and ra > self.max_retry_after:
                         raise FetchError(f"{url}: Retry-After {ra:.0f}s exceeds limit", r.status_code)
+                    if r.status_code == 429 and ra is None and host in SHARED_DOMAINS and not looks_like_challenge(r.text):
+                        self._cool(key)
+                        raise Blocked(f"{url}: HTTP 429, too many requests; leaving {key} alone for a while", 429)
                     if r.status_code == 429 and ra is None and looks_like_challenge(r.text):
                         self._cool(key)
                         raise Blocked(f"{url}: HTTP 429 with captcha/bot challenge; not bypassing",

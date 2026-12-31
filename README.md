@@ -357,8 +357,10 @@ applymate mark 123 applied --note "via referral"
 
 **Application answers** (in the menu) asks the questions employers ask, once. **Profile & resume → Your jobs** holds your job titles,
 places and dates; a form whose autofill disagrees with them is corrected. **Apply → Auto apply** on a job then builds
-the resume for that job, fills in the employer's form in a Chrome window, and stops on a preview. It is sent only when you press **Submit**, within 5 minutes.
-A chat opens beside the Chrome window: it says what is happening, asks what it doesn't know, and takes
+the resume for that job, fills in the employer's form, and stops for your check. It is sent only when you press **Submit**, within 5 minutes.
+The employer's page and a chat sit side by side in ApplyMate. When it's your turn, click and type on the page right there;
+what you type goes only to that page and is never saved or logged. **Open in Chrome** shows the real window, for a CAPTCHA,
+a pop-up or choosing a file (`auto_apply.screen: two_windows` always uses it). The chat says what is happening, asks what it doesn't know, and takes
 **stop**, **continue**, **submit** and **end**.
 
 * Install: `pip install -e '.[autoapply]'`. Needs Google Chrome. Runs only on your own computer, never with `require_login`.
@@ -372,7 +374,8 @@ A chat opens beside the Chrome window: it says what is happening, asks what it d
 ## Countries
 
 ApplyMate reads jobs from every country. To keep only some, list them under `fetch.countries` in `config.yaml`. Each person picks
-the countries they can work in on their Profile page, and work-permit answers are only used for the country they are true for.
+the countries they can work in on their Profile page. The Jobs page opens with the country their computer is in (by its time zone;
+no outside service is asked) until they choose another one on the Profile page. Work-permit answers are only used for the country they are true for.
 On very large job sites, only the newest postings outside Canada are read.
 
 Place names come from [GeoNames](https://www.geonames.org/), licensed under CC BY 4.0. The resume font is Carlito (SIL Open Font License).

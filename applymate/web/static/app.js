@@ -29,6 +29,16 @@
     } catch (e) { /* server restarting: try again next time */ }
   }, 30000);
 
+  // ------------------------------------------------------------ where the person is, by the computer's time zone
+  try {
+    const tz = 'tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+    const has = () => document.cookie.split('; ').includes(tz);
+    if (tz !== 'tz=' && !has()) {
+      document.cookie = `${tz}; path=/; max-age=31536000; samesite=lax`;
+      if (has() && $('[data-locate]')) location.reload();       // once: the list can start with their country now
+    }
+  } catch { /* no time zone: every country is shown */ }
+
   // ------------------------------------------------------------ detail drawer
   const drawer = $('#drawer'), paneBox = $('#pane');
   let current = null;   // the card whose details are open
@@ -192,6 +202,7 @@
     box.textContent = (s.state === 'submitted' ? 'Applied. ' : '') + (s.note || '');
     const ctx = ctxOf(box), b = $('[data-auto]', ctx), link = (t, h) => { const a = document.createElement('a'); a.href = h; a.textContent = ' ' + t; box.append(a); };
     if (b) b.disabled = !!s.busy || s.state === 'submitted';
+    if (s.open) link('Open auto apply →', s.open);
     if (s.state === 'needs_answers' || s.state === 'asking' || s.setup) link('Answer now →', `/p/${ctx.dataset.profile}/answers#new`);
     if (s.state === 'review') {
       box.className = 'ac-auto sm';
@@ -229,7 +240,8 @@
     if (again && !window.confirm('This may already have been sent. Did you check your email, and do you want to apply again?')) return;
     b.disabled = true;
     const res = await post(jobUrl(ctx, 'auto'), again ? { checked: '1' } : {});
-    if (res.ok) watchAuto(box); else { showAuto(box, { state: 'refused', note: res.error, setup: res.setup }); }
+    if (res.ok && res.open) location.href = res.open;
+    else if (res.ok) watchAuto(box); else { showAuto(box, { state: 'refused', note: res.error, setup: res.setup }); }
   });
   const findBusy = () => $$('[data-auto-state][data-busy="1"]').forEach(watchAuto);
   findBusy();

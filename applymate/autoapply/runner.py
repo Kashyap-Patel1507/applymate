@@ -19,6 +19,7 @@ from ..docs.honesty import numbers_in
 from ..logging_setup import get_logger
 from ..util import norm
 from . import answers as A, history
+from .view import HANDS, Screen
 
 log = get_logger("autoapply")
 _js = lambda name: re.sub(r"^\s*//.*\n", "", (Path(__file__).parent / name).read_text(encoding="utf-8"), flags=re.M).strip()
@@ -72,6 +73,9 @@ class Task:
     texts: list = field(default_factory=list)   # descriptions of past jobs, from the resume built for this job
     room: object = None            # the chat beside the window (room.Room)
     panel_url: str = ""
+    view: object = None            # shows the page inside ApplyMate (view.View); None: a Chrome window beside the chat
+    screen: object = None          # the running side of it (view.Screen)
+    parts: list = field(default_factory=list)   # what was filled in, for the chat: (group, question, answer)
     done: set = field(default_factory=set)      # questions on this page ApplyMate has answered
     mine: set = field(default_factory=set)      # questions on this page the person changed: hands off
     submitted: bool = False        # the submit button was pressed: never press it again
@@ -470,6 +474,7 @@ def attach(fr, qs: list[dict], task: Task) -> None:
         if path:
             fr.locator(f'[data-am="{q["id"]}"]').set_input_files(str(path))
             task.attached = task.attached or path == task.resume
+            task.parts.append(("Documents", "Cover letter" if path == task.cover else "Resume", "Made for this job"))
             fr.page.wait_for_timeout(1500 if task.job["source"] in OPEN_FORMS else 5000)      # some sites read the resume first
 
 
@@ -494,7 +499,7 @@ def said_done(page) -> bool:
     return False
 
 
-def wait_done(page, seconds: float, say, was_done: bool) -> bool:
+def wait_done(page, seconds: float, say, was_done: bool, task: Task | None = None) -> bool:
     """Wait for the employer's confirmation. A CAPTCHA is left to the person."""
     end, told = time.monotonic() + seconds, False
     while time.monotonic() < end:
@@ -506,7 +511,7 @@ def wait_done(page, seconds: float, say, was_done: bool) -> bool:
             told = True
             end = time.monotonic() + 300
             say("captcha", "The site shows a CAPTCHA. Solve it in the Chrome window and ApplyMate carries on.")
-        page.wait_for_timeout(700)
+        nap(page, task, 700)
     return False
 
 
@@ -542,15 +547,28 @@ def let_person_sign_in(page, task: Task, say, seconds: int, show: bool) -> bool:
     if not show:
         raise Stop("needs_login", f"{host} needs you to sign in, and the Chrome window is turned off in config.yaml.")
     say("login", f"Sign in or create your account on {host} in the Chrome window. ApplyMate carries on when you're in.")
-    page.bring_to_front()
+    to_front(page, task)
     end, clear = time.monotonic() + seconds, 0
     while time.monotonic() < end:
-        page.wait_for_timeout(1000)
+        nap(page, task, 1000)
         hold(page, task, say)
         clear = 0 if wants_login(page) else clear + 1
         if clear >= 3:                              # not just between two pages
             return True
     raise Stop("needs_login", f"Nobody signed in on {host} in time. Press Auto apply to try again.")
+
+
+def nap(page, task: Task | None, ms: int) -> None:
+    """Wait a little. In ApplyMate's own screen the person can use the page meanwhile."""
+    if task and task.screen:
+        task.screen.nap(page, ms)
+    else:
+        page.wait_for_timeout(ms)
+
+
+def to_front(page, task: Task) -> None:
+    if not task.screen or task.view.shown:
+        page.bring_to_front()
 
 
 def order(task: Task, *kinds: str) -> str | None:
@@ -570,7 +588,7 @@ def pause(page, task: Task, say, note: str, seconds: int = 3600) -> None:
     say("paused", note)
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        page.wait_for_timeout(500)
+        nap(page, task, 500)
         if order(task, "end"):
             raise Stop("cancelled", "You ended it. Nothing was sent.")
         if order(task, "continue"):
@@ -583,6 +601,8 @@ def pause(page, task: Task, say, note: str, seconds: int = 3600) -> None:
 
 def hold(page, task: Task, say) -> bool:
     """Called between steps: obeys Pause and End."""
+    if task.screen:
+        task.screen.tick()
     if order(task, "end"):
         raise Stop("cancelled", "You ended it. Nothing was sent.")
     if order(task, "pause"):
@@ -757,7 +777,7 @@ def wait_for(page, seconds: int, ready, task: Task | None = None, say=None, skip
     """Wait until ready(). With a task it also obeys the chat; `skip` lets Continue end the wait."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        page.wait_for_timeout(1000)
+        nap(page, task, 1000)
         if task:
             if hold(page, task, say) or skip and order(task, "continue"):
                 if skip:
@@ -851,6 +871,36 @@ def keep_one_school(page, fr, task: Task, say, seconds: int, show: bool) -> None
         say("filling", "Filling in the form")
 
 
+def part_of(q: dict) -> str:
+    """The heading a filled-in question goes under in the chat."""
+    label, about = A._plain(q["label"]), A._plain(f"{q.get('section') or ''} {q.get('context') or ''}")
+    if SCHOOL.fullmatch(label) or re.search(r"\b(degree|gpa|field of study|major|graduat\w*)\b", label) \
+            or q.get("history") and re.search(r"education|school|university|college", about):
+        return "Education"
+    if q.get("history"):
+        return "Experience"
+    if NAME.search(label) or re.search(r"\be ?mail\b|\bphone\b|\b(street |home |mailing )?address\b|\bcity\b|postal|\bzip\b|linkedin|github|website|portfolio", label):
+        return "Your details"
+    return "Questions"
+
+
+def mark(fr, task: Task, ids: list[str], colour: str = "#4338ca") -> None:
+    """Outline the question being worked on, so it can be followed on ApplyMate's screen. No ids: take it away."""
+    if not task.screen:
+        return
+    try:
+        fr.evaluate("""([ids, colour]) => {
+            for (const e of window.__amMarked || []) { e.style.removeProperty('outline'); e.style.removeProperty('outline-offset'); }
+            window.__amMarked = ids.map(i => document.querySelector(`[data-am="${i}"]`)).filter(Boolean).map(e => {
+                let box = e;                        // a drop-down's own text box can be a few pixels wide: mark what is seen
+                for (let n = 0; n < 5 && e.type !== 'radio' && e.type !== 'checkbox' && box.parentElement && box.getBoundingClientRect().width < 60; n++) box = box.parentElement;
+                return box; });
+            for (const e of window.__amMarked) { e.style.setProperty('outline', '3px solid ' + colour, 'important'); e.style.setProperty('outline-offset', '2px', 'important'); }
+            if (window.__amMarked[0]) window.__amMarked[0].scrollIntoView({ block: 'center' }); }""", [ids, colour])
+    except Exception:
+        pass                                        # only for show
+
+
 def fill_page(page, task: Task, say, show: bool = True, patience: int = 900) -> None:
     """Attach files, then answer; more than once, because answers can open more questions."""
     fr = frame_of(page)
@@ -872,6 +922,7 @@ def fill_page(page, task: Task, say, show: bool = True, patience: int = 900) -> 
             if key(q) in task.mine:
                 continue
             task.done.add(key(q))
+            mark(fr, task, [q["id"]])
             try:
                 fill_again(fr, q, got[q["id"]], task)
             except Exception as e:
@@ -881,12 +932,16 @@ def fill_page(page, task: Task, say, show: bool = True, patience: int = 900) -> 
                     help_with(page, fr, task, q, say, patience, show)
                 continue
             task.filled.append({"q": A.tidy(q["label"])[:300], "a": got[q["id"]] if not A.PERSONAL.search(q["label"]) else ["(diversity answer)"]})
+            task.parts.append((part_of(q), task.filled[-1]["q"], ", ".join(task.filled[-1]["a"])))
+        mark(fr, task, [])
         unknown = [q for q in unknown if key(q) not in task.mine]
         if unknown:
             asked += 1
             if asked > 3:
                 raise Stop("needs_you", f"Couldn't use the answer to: {A.tidy(unknown[0]['label'])[:120]}")
+            mark(fr, task, [x["id"] for x in unknown], "#d97706")
             ask_person(page, task, unknown, say, patience, show)
+            mark(fr, task, [])
             say("filling", "Filling in the form")
         page.wait_for_timeout(600)
 
@@ -952,21 +1007,33 @@ def apply(task: Task, url: str, say, *, show: bool = True, profile_dir: Path | N
 
     def say(state: str, note: str) -> None:
         task.last = (state, note)
+        if task.view:
+            task.view.can = state in HANDS
         tell(state, note)
     profile_dir.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         try:
             size = {"no_viewport": True} if show else {"viewport": {"width": 1180, "height": 900}}
+            if task.view and show:
+                size |= {"args": ["--window-size=1180,900"], "chromium_sandbox": True}
             ctx = pw.chromium.launch_persistent_context(str(profile_dir), channel="chrome", headless=not show, **size)
         except PlaywrightError as e:
             return "failed", f"Chrome could not start: {str(e).splitlines()[0][:160]}"
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        side = open_chat(pw, ctx, page, task, profile_dir.parent / f"{profile_dir.name}-chat") if show and task.panel_url else None
+        if task.view:
+            try:
+                task.screen = Screen(ctx, task.view)
+            except PlaywrightError as e:            # go on in the Chrome window: the chat works the same
+                log.warning("auto apply: no live view", extra={"data": {"err": str(e)[:300]}})
+                task.view.shown = True
+        side = open_chat(pw, ctx, page, task, profile_dir.parent / f"{profile_dir.name}-chat") if show and task.panel_url and not task.view else None
 
         def ended(state: str, note: str) -> tuple[str, str]:
+            if task.view:
+                task.view.can, task.view.menu = False, None
             if task.room:
                 task.room.tell(note)
-                task.room.closed = True
+                task.room.closed = not task.view       # in ApplyMate's own screen the service closes it, once the result is saved
             if side and state != "cancelled":       # time to read it; the job page keeps it too
                 try:
                     side.pages[0].wait_for_timeout(12000)
@@ -1033,7 +1100,7 @@ REVIEW_SECONDS = 300
 def review(page, task: Task, say, was_done: bool) -> None:
     """Nothing is sent until the person says so. They can still change things in the window meanwhile."""
     say("review", "Everything is filled in. Check it in the Chrome window, then press Submit here within 5 minutes.")
-    page.bring_to_front()
+    to_front(page, task)
     end = time.monotonic() + REVIEW_SECONDS
     while time.monotonic() < end:
         answer = task.approve() if task.approve else None
@@ -1044,7 +1111,7 @@ def review(page, task: Task, say, was_done: bool) -> None:
         if hold(page, task, say):
             say("review", "Check it again, then press Submit within 5 minutes.")
             end = time.monotonic() + REVIEW_SECONDS
-        page.wait_for_timeout(700)
+        nap(page, task, 700)
         if said_done(page) and not was_done:
             return
     raise Stop("not_sent", "Not sent: you didn't press Submit within 5 minutes. Press Auto apply to do it again.")
@@ -1171,7 +1238,7 @@ def _run(page, task: Task, url: str, say, wait: int, login_wait: int, show: bool
             say("submitting", "Sending the application")
             task.submitted = True
             press(send)
-            if wait_done(page, wait, say, before):
+            if wait_done(page, wait, say, before, task):
                 return "submitted", "The employer's site confirmed it."
             err = errors_on(frame_of(page))
             if err and send_button(frame_of(page)):
