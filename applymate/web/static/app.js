@@ -29,6 +29,21 @@
     } catch (e) { /* server restarting: try again next time */ }
   }, 30000);
 
+  // ------------------------------------------------------------ other titles for the same work are being looked up
+  const alike = $('[data-similar]');
+  if (alike) {
+    let tries = 0;
+    const t = setInterval(async () => {
+      let ready = false;
+      try { ready = (await (await fetch(alike.dataset.similar)).json()).ready; } catch { /* try again */ }
+      if (ready || ++tries > 20) {
+        clearInterval(t);
+        alike.hidden = true;
+        if (ready && $('#drawer')?.hidden !== false) location.reload();      // not while a job is open
+      }
+    }, 2000);
+  }
+
   // ------------------------------------------------------------ where the person is, by the computer's time zone
   try {
     const tz = 'tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
@@ -287,8 +302,8 @@
     }
     const nav = e.target.closest('select[data-nav]');
     if (nav) { location.href = nav.value; return; }
-    // filter chips submit as soon as they change
-    const chip = e.target.closest('.fb-chips select, .fb-chips input[type=checkbox]');
+    // filters apply as soon as they are changed
+    const chip = e.target.closest('.fb-row > select, .fb-tick input');
     if (chip && chip.form) chip.form.submit();
   });
 

@@ -148,10 +148,15 @@ companies:
   - Ottawa
   priority: 1
   careers_url: https://www.bankofcanada.ca/careers/
-  boards: []
-  verified: false
-  discovery_notes:
-  - no supported ATS link found; consider an html_jsonld board
+  boards:
+  - ats: successfactors
+    host: careers.bankofcanada.ca
+    kind: corporate
+    verified: true
+    source: manual
+    verified_at: '2027-01-01T20:00:03+00:00'
+    verified_note: verified by successful fetch
+  verified: true
 - name: Bell Canada
   key: bell-canada
   sectors:
@@ -522,10 +527,15 @@ companies:
   - national
   priority: 1
   careers_url: https://www.deloitte.com/ca/en/careers.html
-  boards: []
-  verified: false
-  discovery_notes:
-  - no supported ATS link found; consider an html_jsonld board
+  boards:
+  - ats: successfactors
+    host: careers.deloitte.ca
+    kind: corporate
+    verified: true
+    source: manual
+    verified_at: '2027-01-01T20:00:03+00:00'
+    verified_note: verified by successful fetch
+  verified: true
 - name: Desjardins
   key: desjardins
   sectors:
@@ -606,10 +616,15 @@ companies:
   - national
   priority: 1
   careers_url: https://www.ey.com/en_ca/careers
-  boards: []
-  verified: false
-  discovery_notes:
-  - no supported ATS link found; consider an html_jsonld board
+  boards:
+  - ats: successfactors
+    host: careers.ey.com
+    kind: corporate
+    verified: true
+    source: manual
+    verified_at: '2027-01-01T20:00:03+00:00'
+    verified_note: verified by successful fetch
+  verified: true
 - name: Ford Motor Company of Canada
   key: ford-motor-company-of-canada
   sectors:
@@ -729,11 +744,15 @@ companies:
   - 'ON'
   priority: 1
   careers_url: https://www.hydroone.com/about/careers
-  boards: []
-  verified: false
-  discovery_notes:
-  - 'fetch failed https://www.hydroone.com/about/careers: https://www.hydroone.com/about/careers: HTTP 404'
-  - no supported ATS link found; consider an html_jsonld board
+  boards:
+  - ats: successfactors
+    host: jobs.hydroone.com
+    kind: corporate
+    verified: true
+    source: manual
+    verified_at: '2027-01-01T20:00:03+00:00'
+    verified_note: verified by successful fetch
+  verified: true
 - name: Intact Financial
   key: intact-financial
   sectors:
@@ -926,11 +945,15 @@ companies:
   - 'ON'
   priority: 1
   careers_url: https://www.opg.com/careers/
-  boards: []
-  verified: false
-  discovery_notes:
-  - 'fetch failed https://www.opg.com/careers/: https://www.opg.com/careers/: HTTP 403'
-  - no supported ATS link found; consider an html_jsonld board
+  boards:
+  - ats: successfactors
+    host: jobs.opg.com
+    kind: corporate
+    verified: true
+    source: manual
+    verified_at: '2027-01-01T20:00:03+00:00'
+    verified_note: verified by successful fetch
+  verified: true
 - name: Ontario Public Service
   key: ontario-public-service
   sectors:
@@ -4205,10 +4228,17 @@ companies:
   - BC
   priority: 2
   careers_url: https://jobs.sap.com
-  boards: []
-  verified: false
-  discovery_notes:
-  - no supported ATS link found; consider an html_jsonld board
+  boards:
+  - ats: sitemap_jsonld
+    sitemap_url: https://jobs.sap.com/en/jobs/sitemap.xml
+    link_pattern: /en/jobs/\d+/
+    id_pattern: /jobs/(\d+)
+    kind: corporate
+    verified: true
+    source: manual
+    verified_at: '2027-01-01T20:00:03+00:00'
+    verified_note: verified by successful fetch
+  verified: true
 - name: Saputo
   key: saputo
   sectors:
@@ -10529,3 +10559,23 @@ companies:
     source: discovered
   verified: true
   updated_at: '2026-12-29T22:06:37+00:00'
+- name: Capital One
+  key: capital-one
+  sectors:
+  - banking
+  - tech
+  regions:
+  - national
+  priority: 1
+  careers_url: https://www.capitalonecareers.com/
+  boards:
+  - ats: workday
+    tenant: capitalone
+    wd: 12
+    site: Capital_One
+    kind: corporate
+    verified: true
+    source: manual
+    verified_at: '2027-01-01T20:00:03+00:00'
+    verified_note: verified by successful fetch
+  verified: true

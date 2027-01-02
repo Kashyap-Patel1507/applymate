@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .classify import Classified, PROV_NAMES
@@ -40,6 +41,26 @@ def fingerprint(company: str, title: str, city: str | None, req_id: str | None) 
 LISTING = ("company", "company_key", "title", "location_raw", "city", "province", "country", "locations_json",
            "posted_at", "posted_ts", "deadline", "apply_url", "source", "board", "req_id")   # known without the description
 MEANINGFUL = ("deadline", "city", "province", "pay_min", "pay_max", "work_mode")
+
+
+# Job boards whose jobs are shown, with a label, before the employer's own site has been seen to list them.
+# The days: only while the board still lists them, since nothing else tells us that they are gone. Job Bank is read newest first,
+# so a job that is still up moves out of what is read.
+SHOWN_BOARDS = {"internlist": ("Intern List", 3), "jobbank": ("Job Bank", 14)}
+
+
+def shown(t: str = "") -> str:
+    """SQL for the jobs people see: `t` is the jobs table's prefix, such as "j."."""
+    boards = " OR ".join(f"({t}source='{b}' AND {t}last_seen >= strftime('%Y-%m-%dT%H:%M:%S','now','-{days} days'))"
+                         for b, (_, days) in SHOWN_BOARDS.items())
+    return f"({t}status='open' OR ({t}status='unverified' AND ({boards})))"
+
+
+def unconfirmed(j: dict) -> str:
+    """Same rule, for a loaded job: shown, but only a job board lists it. Returns the board's name, or ""."""
+    name, days = SHOWN_BOARDS.get(j.get("source") or "", ("", 0))
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    return name if j.get("status") == "unverified" and (j.get("last_seen") or "") >= since else ""
 
 
 def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
@@ -93,8 +114,8 @@ def upsert_job(db: DB, raw: RawJob, c: Classified, jd_dir: Path,
                     break
         if existing is None:
             cols = ["fingerprint", "first_seen", "last_seen", "updated_at", "status", *row.keys()]
-            # Only a job seen on the employer's own careers system is shown. One found only on a
-            # job board waits as 'unverified' until the employer's site lists it too.
+            # Only a job seen on the employer's own careers system is 'open'. One found only on a job
+            # board is 'unverified' until the employer's site lists it too (see shown()).
             vals = [fp, now, now, now, "open" if raw.is_employer_ats else "unverified", *row.values()]
             cur = conn.execute(f"INSERT INTO jobs ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals)
             job_id = cur.lastrowid

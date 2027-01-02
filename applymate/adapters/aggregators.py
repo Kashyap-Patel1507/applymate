@@ -8,11 +8,15 @@ auto-discovery (discovered_companies table, `applymate discover`).
 from __future__ import annotations
 
 import re
+from datetime import datetime
+from html import unescape
 from urllib.parse import quote_plus
 
 from ..models import RawJob
+from ..http import Blocked, FetchError
+from ..util import norm
 from .base import Adapter, AdapterError
-from .jsonld import harvest_links, text_of
+from .jsonld import text_of
 
 # Terms-of-use review (kept in code so it's visible and auditable). If the terms of a site
 # forbid automated access, the adapter refuses to run even when enabled in config.yaml.
@@ -50,42 +54,73 @@ class _Aggregator(Adapter):
         return "search"
 
 
+LEVELS = {"intern", "internship", "coop", "co", "op", "student", "stagiaire", "summer", "junior", "senior", "entry", "level", "new", "grad", "graduate"}
+
+
 class JobBankAdapter(_Aggregator):
+    """Canada's Job Bank: the newest postings for each kind of work that someone here looks for."""
     name = "jobbank"
-    SEARCH = "https://www.jobbank.gc.ca/jobsearch/jobsearch?searchstring={q}&locationstring={loc}&sort=D&fage=2"
+    SEARCH = "https://www.jobbank.gc.ca/jobsearch/jobsearch?searchstring={q}&sort=D"
+    PAGE = "https://www.jobbank.gc.ca/jobsearch/jobposting/"
+
+    def searches(self, ctx) -> list[str]:
+        """What to type into its search: people's titles without the level, and the main words of their fields."""
+        from ..config import load_fields
+        from ..profiles import list_profiles
+        known, words = load_fields(ctx.settings), list(ctx.keywords)
+        for p in list_profiles(ctx.settings):
+            for f in p.data.get("fields") or []:
+                words += ((known.get(f) or {}).get("title") or [])[:4]
+        plain = (" ".join(w for w in norm(k).split() if w not in LEVELS) for k in words)
+        return list(dict.fromkeys(w for w in plain if len(w) > 2))[:40]
 
     def fetch(self, ctx, company, board):
         self.guard(ctx)
+        if ctx.countries and "Canada" not in ctx.countries:
+            return
         ctx.http.min_interval = max(ctx.http.min_interval, 5.0)  # honour Crawl-delay: 5
-        for kw in ctx.keywords or [""]:
-            url = self.SEARCH.format(q=quote_plus(kw), loc=quote_plus(board.get("location", "")))
-            html = ctx.http.get(url).text
-            for u in harvest_links(html, url, r"/jobsearch/jobposting/\d+")[:50]:
-                jid = re.search(r"jobposting/(\d+)", u).group(1)
-                yield RawJob(source=self.name, company="", board_key=self.board_key(company, board),
-                             external_id=jid, title="",
-                             url=f"https://www.jobbank.gc.ca/jobsearch/jobposting/{jid}",
-                             country="Canada", is_employer_ats=False, needs_detail=True)
+        read, slow = 0, None
+        for kw in self.searches(ctx):
+            try:
+                html = ctx.http.get(self.SEARCH.format(q=quote_plus(kw))).text
+                read += 1
+            except Blocked:
+                raise
+            except FetchError as e:                               # some searches take its site too long: go on with the next
+                slow = e
+                continue
+            for jid, card in re.findall(r'<article id="article-(\d+)"(.*?)</article>', html, re.S):
+                part = lambda cls: text_of((re.search(rf'class="{cls}"[^>]*>(.*?)</(?:li|span)>', card, re.S) or [0, ""])[1])
+                where = re.search(r'class="location".*?</span>\s*<span[^>]*>.*?</span>([^<]*)', card, re.S)
+                town = re.sub(r"\s*\((\w\w)\)", r", \1", " ".join(unescape(where[1]).split())) if where else ""
+                try:
+                    day = datetime.strptime(part("date"), "%B %d, %Y").date().isoformat()
+                except ValueError:
+                    day = None
+                yield RawJob(source=self.name, company=part("business") or "Unknown employer", board_key=self.board_key(company, board),
+                             external_id=jid, title=part("noctitle")[:1].upper() + part("noctitle")[1:], url=self.PAGE + jid,
+                             locations=[town or "Canada"], country="Canada", posted_at=day, is_employer_ats=False, needs_detail=True,
+                             employment_type="internship" if "jobstudentflag" in card and "Internship" in card else None)
+        if slow and not read:
+            raise slow
 
     def fetch_detail(self, ctx, job):
         html = ctx.http.get(job.url).text
-        h1 = re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S)
-        job.title = text_of(h1.group(1)) if h1 else job.title
-        emp = re.search(r'itemprop="hiringOrganization"[^>]*>(.*?)</', html, re.S) or \
-            re.search(r'class="business"[^>]*>(.*?)</', html, re.S)
-        job.company = text_of(emp.group(1)) if emp else "Unknown employer"
-        loc = re.search(r'itemprop="addressLocality"[^>]*>(.*?)</', html, re.S)
-        reg = re.search(r'itemprop="addressRegion"[^>]*>(.*?)</', html, re.S)
-        if loc:
-            job.locations = [", ".join(x for x in [text_of(loc.group(1)),
-                                                   text_of(reg.group(1)) if reg else ""] if x)]
-        body = re.search(r'<div[^>]+class="[^"]*job-posting-details[^"]*"[^>]*>(.*?)<div[^>]+id="howtoapply', html, re.S)
-        job.description_html = body.group(1) if body else html
+        named = re.search(r"Title posted on [^-<]{2,40}-\s*</span>([^<]{3,200})<", html)      # the employer's own title, not the standard one
+        if named:
+            job.title = " ".join(unescape(named[1]).split())
+        body = re.search(r'>Job details</h2>(.*?)<div[^>]+class="(?:job-posting-detail-apply|job-posting-details-menu)', html, re.S)
+        text = body[1] if body else ""
+        seen = re.sub(r'<span class="hidden" property="description">.*?</span>', "", text, count=1, flags=re.S)      # a copy for search engines
+        text = seen if len(text_of(seen)) > 300 else text
+        if "&lt;" in text:                                        # postings from other boards carry their HTML as text
+            text = unescape(text)
+        job.description_html = re.sub(r"<(script|style)\b.*?</\1>", "", text, flags=re.S)
+        job.needs_detail = False
         ats = ATS_HOST_RX.search(html)
-        if ats:  # follow to the employer's own system
-            job.url = ats.group(0)
-            job.is_employer_ats = True
-        job.extra["aggregator_url"] = f"https://www.jobbank.gc.ca/jobsearch/jobposting/{job.external_id}"
+        if ats:                                                   # the employer's own system
+            job.url = unescape(ats[0])
+        job.extra["aggregator_url"] = self.PAGE + job.external_id
         return job
 
 

@@ -130,7 +130,7 @@ class Screen:
             self.follow(pages[-1])
         if not pages:
             return
-        self.view.url = self.page.url
+        self.view.url = self.page.url if self.page.url.startswith("http") else ""      # not "about:blank"
         self._seen()
         while self.view.todo:
             o = self.view.todo.popleft()

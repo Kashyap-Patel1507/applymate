@@ -6,7 +6,7 @@
     <div class="ph-text">
       <h1>{{ j.title }}</h1>
       <p class="ph-sub"><a href="/p/{{ p.id }}/company/{{ j.company_key }}">{{ j.company }}</a> · {{ location(j) or 'Location not stated' }} · {{ j | money or 'Pay not listed' }}</p>
-      <p class="ph-sub muted">{{ j | posted }}{% if j | posted_more %} ({{ j | posted_more }}){% endif %}{% set ck = checked(j.id) %}{% if ck %} · <span class="{{ 'ok' if ck.recent else 'soon' }}">{{ '✓ on the employer\'s site ' ~ ck.day if ck.recent else 'last confirmed ' ~ ck.day }}</span>{% endif %}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
+      <p class="ph-sub muted">{{ j | posted }}{% if j | posted_more %} ({{ j | posted_more }}){% endif %}{% set ck = checked(j.id) %}{% if ck %} · <span class="{{ 'ok' if ck.recent else 'soon' }}">{{ '✓ on the employer\'s site ' ~ ck.day if ck.recent else 'last confirmed ' ~ ck.day }}</span>{% endif %}{% if j | unconfirmed %} · <span class="soon">not confirmed on the employer's site</span>{% endif %}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
       <p>{{ job_meta(j) }}</p>
     </div>
   </header>
@@ -23,13 +23,15 @@
   </div>
   <section class="applychoose" data-applychoose hidden>
     <div class="ac-head"><h3>How do you want to apply?</h3>
-      <span class="muted sm">We'll open {{ j.company }}'s own application page. Let ApplyMate do it, or fill it in yourself.</span></div>
+      <span class="muted sm">{% if j | unconfirmed %}We found this job on {{ j | unconfirmed }}, so we'll open it there.{% else %}We'll open {{ j.company }}'s own application page. Let ApplyMate do it, or fill it in yourself.{% endif %}</span></div>
+    {% if j | unconfirmed %}<p class="ac-note sm">ApplyMate hasn't seen this job on {{ j.company }}'s own site, so Auto apply is off for it. It's best to apply there:
+      <a href="https://www.google.com/search?q={{ (j.company ~ ' careers ' ~ j.title) | urlencode }}" target="_blank" rel="noopener noreferrer">look for it on {{ j.company }}'s site ↗</a></p>{% else %}
     <button class="ac-opt auto" data-auto {{ 'disabled' if auto_busy }}>
       <span class="ac-ico" aria-hidden="true">⚡</span>
       <b>Auto apply</b>
       <span class="sm muted">Builds a resume for this job, fills in the form with your saved answers, then shows it to you. It's sent when you press Submit. {% if not auto_open %}{{ j.company }} needs an account: sign in yourself when its page opens, and ApplyMate does the rest.{% endif %}</span>
     </button>
-    <div class="ac-auto sm" data-auto-state="{{ auto.state if auto }}" data-busy="{{ 1 if auto_busy else 0 }}" aria-live="polite">{% if auto %}{{ auto.note }}{% endif %}</div>
+    <div class="ac-auto sm" data-auto-state="{{ auto.state if auto }}" data-busy="{{ 1 if auto_busy else 0 }}" aria-live="polite">{% if auto %}{{ auto.note }}{% endif %}</div>{% endif %}
     <div class="ac-opts">
       <button class="ac-opt {{ 'on' if sub and sub.mode == 'original' }}" data-apply-mode="original">
         <span class="ac-ico" aria-hidden="true">📄</span>

@@ -38,9 +38,9 @@ from ..docs.kit import linkedin_link
 from ..logging_setup import get_logger
 from ..profiles import (JOB_TYPES, SENIORITIES, Profile, ProfileError, create_profile,
                         list_profiles, load_profile)
-from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, posted_when, fill, pay_currency_of, pay_rank, restamped, search, stored_list, MONEY
-from ..store import read_jd
-from .. import connectors, copilot
+from ..search import INDUSTRIES, REPOSTED, SearchParams, default_list, latest_when, posted_when, fill, pay_currency_of, pay_rank, restamped, search, stored_list, MONEY
+from ..store import read_jd, shown, unconfirmed
+from .. import ai_match, connectors, copilot
 from ..autoapply import answers as app_answers
 from ..autoapply.runner import OPEN_FORMS
 from ..autoapply.history import MONTHS, month as job_month, span as job_span
@@ -92,9 +92,10 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     env.filters["day"] = _day
     env.globals["checked"] = lambda job_id: checked(db, job_id)
     env.filters["flag"] = flag_text
+    env.filters["unconfirmed"] = unconfirmed
     env.filters["nice"] = _nice
     # a new address after every change, so browsers never keep an old script with a new page
-    env.globals["asset_v"] = hashlib.sha1(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js", "live.js", "apply.js"))).hexdigest()[:10]
+    env.globals["asset_v"] = hashlib.sha1(b"".join((HERE / "static" / f).read_bytes() for f in ("app.css", "app.js", "live.js", "apply.js", "logo.svg"))).hexdigest()[:10]
 
     # ------------------------------------------------------------------ helpers
     def user_of(request: Request) -> str | None:
@@ -148,7 +149,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     @app.get("/fresh")
     def fresh(after: int = 0):
         """How many open jobs were added after job id `after` (the page polls this)."""
-        return {"new": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open' AND id>?", (after,))["n"]}
+        return {"new": db.one(f"SELECT COUNT(*) n FROM jobs WHERE {shown()} AND id>?", (after,))["n"]}
 
     def scan_info() -> dict:
         return {"latest_id": db.one("SELECT COALESCE(MAX(id),0) n FROM jobs")["n"],
@@ -240,7 +241,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
 
     def signup_form(request: Request, prefill: dict | None = None, parsed=None, error: str | None = None,
                     status: int = 200):
-        return render(request, "signup.html", {"prefill": prefill or {}, "parsed": parsed, "error": error}, status)
+        return render(request, "signup.html", {"prefill": {"countries": here(request) or "", **(prefill or {})}, "parsed": parsed, "error": error}, status)
 
     @app.get("/signup", response_class=HTMLResponse)
     def signup_page(request: Request):
@@ -353,9 +354,9 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
 
     @app.get("/jobs", response_class=HTMLResponse)
     def public_jobs(request: Request):
-        q = dict(request.query_params)
+        q = filters_in(request)
         first = first_country(request, q)
-        params = SearchParams.from_dict({k: v for k, v in with_country(q).items() if k not in PAGE_KEYS})
+        params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
         params.country = params.country or first
         params.limit = NO_LIMIT
         rows = search(db, settings, None, params, light=True)
@@ -376,10 +377,10 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         except ValueError:
             sel = 0
         return render(request, "public_jobs.html", {**scan_info(), "open_drawer": bool(sel),
-            "first": first, "locate": "country" not in q,
+            "first": first, "locate": True,
             "rows": rows, "params": params, "q": q, "total": total, "page": page, "pages": pages, "sel": sel,
-            "n_all": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"],
-            "n_companies": db.one("SELECT COUNT(DISTINCT company_key) n FROM jobs WHERE status='open'")["n"],
+            "n_all": db.one(f"SELECT COUNT(*) n FROM jobs WHERE {shown()}")["n"],
+            "n_companies": db.one(f"SELECT COUNT(DISTINCT company_key) n FROM jobs WHERE {shown()}")["n"],
             **(public_job(sel) if sel else {}),
             "qs": lambda **kw: urlencode({k: v for k, v in {**q, **kw}.items() if v not in (None, "")})})
 
@@ -549,15 +550,15 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
     # ------------------------------------------------------------------ jobs
     APPLIED = ("applied", "assessment", "interview", "offer")
     TABS = ("matches", "all", "liked", "applied", "hidden", "flagged")
-    PAGE_KEYS = ("sort", "dir", "tab", "page", "sel", "hide_applied", "hide_reposts", "auto")
+    PAGE_KEYS = ("sort", "dir", "tab", "page", "sel", "hide_applied", "hide_reposts")
 
     def here(request: Request) -> str | None:
         """The country the person's computer is in. The page puts its time zone in a cookie."""
         return country_of_zone(unquote(request.cookies.get("tz", "")))
 
     def first_country(request: Request, q: dict, p: Profile | None = None, tab: str = "all") -> str:
-        """The country to show before the person picks one: from their settings, else from where they are."""
-        if "country" in q or q.get("location") or tab not in ("matches", "all", "flagged"):
+        """The country the lists show: from the person's settings, else from where they are. A typed place is used instead."""
+        if q.get("location") or tab not in ("matches", "all", "flagged"):
             return ""
         chosen = str(p.data.get("browse_country") or "") if p else ""
         if chosen:
@@ -566,12 +567,12 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         works = [country_name(str(c)) or str(c) for c in (p.data.get("countries") if p else None) or []]
         return "" if tab != "all" and works and land not in works else land      # away from where they can work: an empty list helps nobody
 
-    def with_country(q: dict) -> dict:
-        """A place typed into the search beats the country ApplyMate had filled in."""
-        return {k: v for k, v in q.items() if not (k == "country" and q.get("location") and v == q.get("auto"))}
+    def filters_in(request: Request) -> dict:
+        """The filters in the address. Old links may still carry ones the page no longer has: the country and pay are set in the profile."""
+        return {k: v for k, v in request.query_params.items() if k not in ("country", "auto", "min_pay", "currency", "min_score")}
 
     def _jobs_rows(p: Profile, q: dict, tab: str, first: str = "") -> tuple[list[dict], SearchParams]:
-        params = SearchParams.from_dict({k: v for k, v in with_country(q).items() if k not in PAGE_KEYS})
+        params = SearchParams.from_dict({k: v for k, v in q.items() if k not in PAGE_KEYS})
         if first and (tab == "all" or [country_name(str(c)) for c in p.data.get("countries") or []] != [first]):    # else they are all there already
             params.country = first
         params.limit = NO_LIMIT                    # sorted and split into pages later; cutting here would hide new jobs
@@ -584,6 +585,13 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         else:
             params.include_flagged = False
             rows = search(db, settings, p, params)
+            if params.keywords:                    # they look for something: show all of it, what fits them first
+                have = {r["id"] for r in rows}
+                lands = [] if params.country or params.location else [country_name(str(c)) or str(c) for c in p.data.get("countries") or []]
+                more = [r for r in stored_list(db, p, params, light=True) if r["id"] not in have and (not lands or r["country"] in lands)]
+                for r in more:
+                    r["beside"] = True
+                rows += more
         mk = marks(db, p.id)
         for r in rows:
             m = mk.get(r["id"]) or {}
@@ -630,10 +638,16 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
                 "lacking": unproven(settings, db, p, job_id), "used_at": connectors.read_master(p), "sub": sub, "has_resume": p.original_resume.is_file(),
                 "sources": sources, "events": events, "breakdown": _breakdown(j, settings)}
 
+    @app.get("/p/{pid}/similar")
+    def similar_ready(request: Request, pid: str, q: str = ""):
+        """Has Claude answered which titles mean the same as this search? (the page polls this)"""
+        profile_for(request, pid)
+        return {"ready": ai_match.similar(db, q) is not None}
+
     @app.get("/p/{pid}/jobs", response_class=HTMLResponse)
     def jobs(request: Request, pid: str):
         p = profile_for(request, pid)
-        q = dict(request.query_params)
+        q = filters_in(request)
         tab = q.get("tab") if q.get("tab") in TABS else "matches"
         first = first_country(request, q, p, tab)
         rows, params = _jobs_rows(p, q, tab, first)
@@ -641,8 +655,16 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         sort = q.get("sort") if q.get("sort") in SORT_KEYS else "score"
         rows = _sort(rows, sort, q.get("dir", "asc" if sort in ("deadline", "company", "title") else "desc"))
         if params.keywords and sort == "score":      # a job named what was typed comes before one that mentions it
-            rows.sort(key=lambda r: not r.get("in_title"))
-        total = len(rows)
+            rows.sort(key=lambda r: (bool(r.get("beside")), not r.get("in_title")))
+        asking = bool(params.keywords) and ai_match.look_up(settings, db, params.keywords)
+        n_alike = sum(1 for r in rows if r.get("alike"))
+        total, rows_all = len(rows), rows
+        wider = None                                 # nothing that new: say what a longer time shows
+        for days, when in ((3, "from the past 3 days"), (7, "from the past week"), (30, "from the past month"), (0, "from any date")):
+            if total or not params.posted_within_days or wider or 0 < days <= params.posted_within_days:
+                continue
+            n = len(_jobs_rows(p, {**q, "posted_within_days": days or ""}, tab, first)[0])
+            wider = {"n": n, "days": days or None, "when": when} if n else None
         per_page = 20
         pages = max(1, -(-total // per_page))
         try:
@@ -655,23 +677,25 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         except ValueError:
             sel = 0
         pane = pane_ctx(p, sel) if sel else None
-        mk = db.one("SELECT SUM(m.liked) l, SUM(m.hidden AND j.status='open') h FROM job_marks m JOIN jobs j ON j.id=m.job_id WHERE m.profile_id=?", (p.id,))
+        mk = db.one(f"SELECT SUM(m.liked) l, SUM(m.hidden AND {shown('j.')}) h FROM job_marks m JOIN jobs j ON j.id=m.job_id WHERE m.profile_id=?", (p.id,))
         counts = {
             "matches": db.one("SELECT COUNT(*) n FROM profile_jobs pj JOIN jobs j ON j.id=pj.job_id"
                               " LEFT JOIN job_marks m ON m.job_id=j.id AND m.profile_id=pj.profile_id"
-                              " WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=0 AND j.status='open'"
+                              f" WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=0 AND {shown('j.')}"
                               " AND COALESCE(m.hidden,0)=0", (p.id,))["n"],
-            "all": db.one("SELECT COUNT(*) n FROM jobs WHERE status='open'")["n"] - (mk["h"] or 0),
+            "all": db.one(f"SELECT COUNT(*) n FROM jobs WHERE {shown()}" + (" AND country=?" if params.country else ""),
+                          (params.country,) if params.country else ())["n"] - (mk["h"] or 0),
             "liked": mk["l"] or 0, "hidden": mk["h"] or 0,
             "applied": db.one("SELECT COUNT(*) n FROM applications WHERE profile_id=? AND status IN"
                               " ('applied','assessment','interview','offer')", (p.id,))["n"],
             "flagged": db.one("SELECT COUNT(*) n FROM profile_jobs pj JOIN jobs j ON j.id=pj.job_id"
                               " LEFT JOIN job_marks m ON m.job_id=j.id AND m.profile_id=pj.profile_id"
-                              " WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=1 AND j.status='open' AND COALESCE(m.hidden,0)=0",
+                              f" WHERE pj.profile_id=? AND pj.kept=1 AND pj.flagged=1 AND {shown('j.')} AND COALESCE(m.hidden,0)=0",
                               (p.id,))["n"],
         }
         return render(request, "jobs.html", {**scan_info(), "p": p, "rows": rows, "params": params, "q": q, "tab": tab,
-                                             "first": first, "locate": "country" not in q and not p.data.get("browse_country"),
+                                             "first": first, "wider": wider, "asking": asking, "n_alike": n_alike, "n_fit": sum(1 for r in rows_all if not r.get("beside")),
+                                             "locate": not p.data.get("browse_country"),
                                              "total": total, "page": page, "pages": pages, "sel": sel,
                                              "counts": counts, "n_flagged": counts["flagged"],
                                              "open_drawer": bool(pane), **(pane or {}),
@@ -1157,7 +1181,7 @@ def create_app(settings: Settings, db: DB | None = None, connector_http=connecto
         rows = db.q("SELECT j.*, pj.score, pj.kept, pj.flagged, pj.drop_reason, a.status AS app_status"
                     " FROM jobs j LEFT JOIN profile_jobs pj ON pj.job_id=j.id AND pj.profile_id=?"
                     " LEFT JOIN applications a ON a.job_id=j.id AND a.profile_id=?"
-                    " WHERE j.company_key=? AND j.status='open'"
+                    f" WHERE j.company_key=? AND {shown('j.')}"
                     " ORDER BY COALESCE(pj.kept,0) DESC, pj.score DESC", (p.id, p.id, key))
         if not rows:
             exists = db.one("SELECT company FROM jobs WHERE company_key=? LIMIT 1", (key,))
@@ -1333,7 +1357,7 @@ def job_countries(db) -> list[tuple[str, int]]:
     """Countries with open jobs and how many, most first. Counted again every five minutes."""
     at, rows = _seen_countries.get(str(db.path), (0.0, []))
     if time.monotonic() - at > 300 or not at:
-        rows = [(r["country"], r["n"]) for r in db.q("SELECT country, COUNT(*) n FROM jobs WHERE status='open' AND country IS NOT NULL"
+        rows = [(r["country"], r["n"]) for r in db.q(f"SELECT country, COUNT(*) n FROM jobs WHERE {shown()} AND country IS NOT NULL"
                                                      " GROUP BY 1 ORDER BY 2 DESC")]
         _seen_countries[str(db.path)] = (time.monotonic(), rows)
     return rows
@@ -1343,7 +1367,7 @@ NO_LIMIT = 1_000_000        # the lists are paged, so every open job must be cou
 
 SORT_KEYS = {
     "score": lambda r: r.get("score") or 0,
-    "posted": lambda r: "{:d}{}".format(*posted_when(r)),        # undated jobs come last
+    "posted": lambda r: "{:d}{}".format(*latest_when(r)),        # undated jobs come last
     "deadline": lambda r: r["deadline"] if (r.get("deadline") or "") >= today().isoformat() else "9999",     # past ones aren't "closing soon"
     "pay": pay_rank,
     "company": lambda r: (r.get("company") or "").lower(),

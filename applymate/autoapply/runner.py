@@ -1190,6 +1190,8 @@ def _run(page, task: Task, url: str, say, wait: int, login_wait: int, show: bool
     hold(page, task, say)
     if not again:
         page.goto(url, timeout=45000, wait_until="domcontentloaded")
+        if task.screen:
+            task.screen.tick()                      # its address shows at once
         page.wait_for_timeout(3500)
     open_form = task.job["source"] in OPEN_FORMS
     if not open_form and not again:

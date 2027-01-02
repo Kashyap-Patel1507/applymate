@@ -18,7 +18,7 @@ from .keywords import extract_keywords
 from .logging_setup import get_logger
 from .matching import ProfileMatcher
 from .profiles import Profile, list_profiles
-from .store import (close_missing, company_key, have_detail, listing_sig, mark_skipped, read_jd, touch_source,
+from .store import (close_missing, company_key, have_detail, listing_sig, mark_skipped, read_jd, shown, touch_source,
                     upsert_job, was_skipped)
 from .util import norm, now_iso, today
 
@@ -137,6 +137,23 @@ def set_aside_unconfirmed(db: DB, board_keys: list[str], days: float) -> int:
     return n
 
 
+def scan_countries(settings: Settings) -> list[str]:
+    """The countries whose jobs are read; empty: every country. Normally the ones people picked in their profiles, so a new
+    person's country is added by itself."""
+    from .world import country_name
+    want = settings.get("fetch", "countries", default="profiles")
+    if want == "profiles":
+        picked = [p.data.get("countries") or [] for p in list_profiles(settings)]
+        want = [] if not all(picked) else [c for cs in picked for c in cs]      # someone is open to every country
+    return sorted({country_name(str(c)) or str(c) for c in want or []})
+
+
+def elsewhere(raw, only: list[str]) -> bool:
+    """Does the employer's list place this job for certain in other countries?"""
+    found = [parse_location(x).country for x in raw.locations or [] if x]
+    return bool(found) and all(found) and not {*found} & {*only}
+
+
 def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
               company: str | None = None, source: str | None = None,
               profile_ids: list[str] | None = None, dry_run: bool = False,
@@ -148,10 +165,9 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
         companies = load_companies(settings)
     profiles = [p for p in list_profiles(settings) if not profile_ids or p.id in profile_ids]
     kw = profile_keywords(profiles, keywords)
-    from .world import country_name
-    only = [country_name(str(c)) or str(c) for c in settings.get("fetch", "countries", default=[]) or []]     # empty: everywhere
-    if only != ["Canada"]:                                     # postings set aside while only Canada was read
-        db.x("DELETE FROM skipped_postings WHERE reason='outside Canada'")
+    only = scan_countries(settings)
+    outside = "outside " + ", ".join(only)                     # postings set aside while other countries were read get another look
+    db.x("DELETE FROM skipped_postings WHERE reason LIKE 'outside %' AND reason<>?", (outside if only else "",))
     per_pass = int(settings.get("fetch", "new_details_per_pass", default=200))
     started = now_iso()
     run_id = db.x("INSERT INTO runs (started_at, dry_run, args_json) VALUES (?,?,?)",
@@ -199,6 +215,8 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                         continue
                     if was_skipped(db, raw.board_key, raw.external_id):
                         continue
+                    if only and elsewhere(raw, only):          # the list already says so: don't open its page
+                        continue
                     if opened >= per_pass:                     # a big site takes several passes and doesn't hold up the others
                         continue
                     opened += 1
@@ -216,7 +234,7 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                 cl = classify(raw, fields)
                 if only and not {l.country for l in cl.locations} & set(only) and cl.primary.country not in only:
                     if opened_page and not dry_run:
-                        mark_skipped(db, raw.board_key, raw.external_id, "outside " + ", ".join(only))
+                        mark_skipped(db, raw.board_key, raw.external_id, outside)
                     continue
                 st.kept += 1
                 if dry_run:
@@ -239,7 +257,7 @@ def run_fetch(settings: Settings, db: DB, http: HttpClient | None = None, *,
                     settings.get("fetch", "workday", "max_full_board", default=2500)):
                 partial = True
             if not dry_run and adapter.employer_ats:
-                st.closed = close_missing(db, bkey, seen, partial=partial, newest_abroad=adapter.newest_abroad and ctx.worldwide)
+                st.closed = close_missing(db, bkey, seen, partial=partial, newest_abroad=adapter.newest_abroad)
             st.status = "ok" if st.fetched else "empty"
             if not b.get("verified") and st.fetched:
                 verified_now.append((c["name"], b))
@@ -371,7 +389,8 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
                   force: bool = False) -> int:
     """(Re)compute profile_jobs rows for open jobs. Incremental unless force=True or the
     profile files changed since the last computation."""
-    m = ProfileMatcher(profile, settings)
+    from .ai_match import fits
+    m = ProfileMatcher(profile, settings, fits=fits(db, profile, settings))
     mtime = max((profile.path(f).stat().st_mtime for f in ("profile.yaml", "master_resume.yaml")
                  if profile.path(f).exists()), default=0)
     # job by job: a job that opens again after a long time must not cause all the others to be scored again
@@ -379,10 +398,10 @@ def score_profile(settings: Settings, db: DB, profile: Profile, only_ids: list[i
     if only_ids:
         jobs = db.q(f"SELECT * FROM jobs WHERE id IN ({','.join('?' * len(only_ids))})", only_ids)
     elif force:
-        jobs = db.q("SELECT * FROM jobs WHERE status='open'")
+        jobs = db.q(f"SELECT * FROM jobs WHERE {shown()}")
     else:
         jobs = db.q("SELECT j.* FROM jobs j LEFT JOIN profile_jobs p ON p.job_id=j.id AND p.profile_id=?"
-                    " WHERE j.status='open' AND (p.job_id IS NULL OR p.computed_at < j.updated_at"
+                    f" WHERE {shown('j.')} AND (p.job_id IS NULL OR p.computed_at < j.updated_at"
                     " OR p.computed_at < j.first_seen OR p.computed_at < ?)", (profile.id, changed))
     now = now_iso()
     # work the scores out first: the database stays locked only while they are written
@@ -433,7 +452,7 @@ def relabel(settings, db, dry_run: bool = False) -> list[dict]:
     from .models import RawJob
     from .store import read_jd
     fields, out = load_fields(settings), []
-    for j in db.q("SELECT * FROM jobs WHERE status='open'"):
+    for j in db.q(f"SELECT * FROM jobs WHERE {shown()}"):
         jd = read_jd(j)
         if not jd:
             if j["field"] not in fields:             # its field was split up and there is only a title to go by
@@ -491,7 +510,7 @@ def reindex_keywords(settings, db, job_ids: list[int] | None = None) -> int:
     from .keywords import extract_keywords
     from .store import read_jd
     fields = load_fields(settings)
-    rows = db.q("SELECT * FROM jobs WHERE status='open'" + (
+    rows = db.q(f"SELECT * FROM jobs WHERE {shown()}" + (
         f" AND id IN ({','.join('?' * len(job_ids))})" if job_ids else ""), tuple(job_ids or ()))
     n = 0
     for j in rows:

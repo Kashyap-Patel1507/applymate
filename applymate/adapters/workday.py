@@ -5,15 +5,17 @@ List:   POST https://{tenant}.wd{N}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/j
 Detail: GET  https://{tenant}.wd{N}.myworkdayjobs.com/wday/cxs/{tenant}/{site}{externalPath}
 
 Strategy per board (site):
-  1. first page with no facets -> read the facet tree, find the Country=Canada facet
-  2. re-query with that facet; if the Canadian total <= fetch.workday.max_full_board fetch ALL
+  1. first page with no facets -> read the facet tree, find the facet for the countries we read
+  2. re-query with that facet; if that total <= fetch.workday.max_full_board fetch ALL
      (empty searchText), otherwise run one search per keyword (union of profiles' target titles)
   3. details are fetched only for jobs we don't already have (incremental)
 Each company can list several sites (corporate, early talent/campus, retail, clinical...).
 """
 from __future__ import annotations
 
+from ..classify import parse_location
 from ..models import RawJob
+from ..world import country_name
 from .base import Adapter, AdapterError
 
 CA_PROVINCES = ("ontario", "quebec", "québec", "british columbia", "alberta", "manitoba",
@@ -29,6 +31,24 @@ def _walk_facets(facets, parent_param=None):
                 yield from _walk_facets([v], param)
             else:
                 yield param, v
+
+
+def find_country_facet(facets, countries: list[str]) -> tuple[str, list[str]] | None:
+    """Return (facetParameter, [ids]) selecting these countries, or None."""
+    if countries == ["Canada"] and (found := find_canada_facet(facets)):
+        return found
+    by_country: dict[str, list[str]] = {}
+    by_place: dict[str, list[str]] = {}
+    for param, v in _walk_facets(facets):
+        desc = (v.get("descriptor") or "").strip()
+        if not param or not v.get("id") or not desc:
+            continue
+        if country_name(desc) in countries and "country" in param.lower():
+            by_country.setdefault(param, []).append(v["id"])
+        elif "location" in param.lower() and parse_location(desc).country in countries:      # "Toronto, ON"
+            by_place.setdefault(param, []).append(v["id"])
+    found = by_country or by_place
+    return max(found.items(), key=lambda x: len(x[1])) if found else None
 
 
 def find_canada_facet(facets) -> tuple[str, list[str]] | None:
@@ -85,7 +105,9 @@ class WorkdayAdapter(Adapter):
         if "jobPostings" not in first:
             raise AdapterError("unexpected Workday response (no jobPostings)")
         newest = first
-        facet = find_canada_facet(first.get("facets"))
+        wanted = ctx.countries or ["Canada"]
+        facet = find_country_facet(first.get("facets"), wanted)
+        here = ("CA" if wanted == ["Canada"] else wanted[0]) if facet and len(wanted) == 1 else None
         applied = {facet[0]: facet[1]} if facet else {}
         if facet:
             first = self._page(ctx, board, 0, facets=applied, limit=page_size)
@@ -93,7 +115,7 @@ class WorkdayAdapter(Adapter):
         seen: set[str] = set()
         if total <= max_full:
             yield from self._paginate(ctx, company, board, first, "", applied, total, page_size,
-                                      seen, facet is not None, ctx.max_jobs)
+                                      seen, here, ctx.max_jobs)
         else:
             self.log.info("large board; keyword search", extra={"data": {
                 "board": self.board_id(board), "total": total, "keywords": len(ctx.keywords)}})
@@ -101,14 +123,14 @@ class WorkdayAdapter(Adapter):
                 page = self._page(ctx, board, 0, search=kw, facets=applied, limit=page_size)
                 kt = min(int(page.get("total") or 0), max_kw)
                 yield from self._paginate(ctx, company, board, page, kw, applied, kt, page_size,
-                                          seen, facet is not None, max_kw)
-        if facet and ctx.worldwide:              # Workday allows few requests: Canada in full, then the newest jobs elsewhere
+                                          seen, here, max_kw)
+        if facet and not ctx.countries:          # Workday allows few requests: Canada in full, then the newest jobs elsewhere
             most = int(cfg.get("newest_abroad", 60))
             yield from self._paginate(ctx, company, board, newest, "", {}, min(int(newest.get("total") or 0), most), page_size,
-                                      seen, False, most)
+                                      seen, None, most)
 
     def _paginate(self, ctx, company, board, page, search, applied, total, size, seen,
-                  canada_filtered, cap):
+                  country, cap):
         offset = 0
         n = 0
         while True:
@@ -119,7 +141,7 @@ class WorkdayAdapter(Adapter):
                     continue
                 seen.add(path)
                 n += 1
-                yield self.parse(p, company, board, canada_filtered)
+                yield self.parse(p, company, board, country)
                 if cap and n >= cap:
                     return
             offset += size
@@ -127,7 +149,7 @@ class WorkdayAdapter(Adapter):
                 return
             page = self._page(ctx, board, offset, search=search, facets=applied, limit=size)
 
-    def parse(self, p: dict, company: dict, board: dict, canada_filtered: bool) -> RawJob:
+    def parse(self, p: dict, company: dict, board: dict, country: str | None) -> RawJob:
         path = p["externalPath"]
         bullets = p.get("bulletFields") or []
         loc = p.get("locationsText") or ""
@@ -135,7 +157,7 @@ class WorkdayAdapter(Adapter):
             source=self.name, company=company["name"], board_key=self.board_key(company, board),
             external_id=path, title=(p.get("title") or "").strip(),
             url=f"{self.base(board)}/en-US/{board['site']}{path}",
-            locations=[loc] if loc else [], country="CA" if canada_filtered else None,
+            locations=[loc] if loc else [], country=country,
             posted_at=p.get("postedOn"), req_id=bullets[0] if bullets else None,
             employment_type=p.get("timeType"), workplace=p.get("remoteType"),
             needs_detail=True, detail_ref=path, extra={"board_kind": board.get("kind")},

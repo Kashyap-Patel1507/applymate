@@ -5,12 +5,12 @@
     <div class="ph-text">
       <h1>{{ j.title }}</h1>
       <p class="ph-sub"><b>{{ j.company }}</b> · {{ location(j) or 'Location not stated' }} · {{ j | money or 'Pay not listed' }}</p>
-      <p class="ph-sub muted">{{ j | posted }}{% if j | posted_more %} ({{ j | posted_more }}){% endif %}{% set ck = checked(j.id) %}{% if ck %} · <span class="{{ 'ok' if ck.recent else 'soon' }}">{{ '✓ on the employer\'s site ' ~ ck.day if ck.recent else 'last confirmed ' ~ ck.day }}</span>{% endif %}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
+      <p class="ph-sub muted">{{ j | posted }}{% if j | posted_more %} ({{ j | posted_more }}){% endif %}{% set ck = checked(j.id) %}{% if ck %} · <span class="{{ 'ok' if ck.recent else 'soon' }}">{{ '✓ on the employer\'s site ' ~ ck.day if ck.recent else 'last confirmed ' ~ ck.day }}</span>{% endif %}{% if j | unconfirmed %} · <span class="soon">not confirmed on the employer's site</span>{% endif %}{% if j.deadline %} · <span class="soon">closes {{ j.deadline }}</span>{% endif %}{% if j.status == 'closed' %} · <span class="tag bad">closed</span>{% endif %}</p>
       <p>{{ job_meta(j) }}</p>
     </div>
   </header>
   <div class="actionbar">
-    <a class="btn primary" href="{{ j.apply_url }}" target="_blank" rel="noopener noreferrer">Apply on employer site ↗</a>
+    <a class="btn primary" href="{{ j.apply_url }}" target="_blank" rel="noopener noreferrer">{{ 'See it on ' ~ (j | unconfirmed) if j | unconfirmed else 'Apply on employer site' }} ↗</a>
     <span class="grow"></span>
     <a class="btn ghost sm" href="/job/{{ j.id }}" title="Open as a full page">⤢</a>
   </div>

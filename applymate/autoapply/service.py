@@ -10,7 +10,7 @@ from pathlib import Path
 from ..db import DB
 from ..logging_setup import get_logger
 from ..profiles import Profile, load_profile
-from ..store import read_jd
+from ..store import read_jd, unconfirmed
 from ..tracker import record_submission, set_status
 from ..util import now_iso
 from . import answers, runner
@@ -63,8 +63,10 @@ class Service:
         why = available(self.settings)
         if why:
             raise CantApply(why)
-        j = self.db.one("SELECT j.id, j.status, j.apply_url, a.status AS app FROM jobs j LEFT JOIN applications a"
+        j = self.db.one("SELECT j.id, j.status, j.source, j.last_seen, j.apply_url, a.status AS app FROM jobs j LEFT JOIN applications a"
                         " ON a.job_id=j.id AND a.profile_id=? WHERE j.id=?", (p.id, job_id))
+        if j and unconfirmed(j):
+            raise CantApply("ApplyMate hasn't seen this job on the employer's own site, so it can't apply for you.")
         if not j or j["status"] != "open" or not str(j["apply_url"] or "").startswith("https://"):
             raise CantApply("This job isn't open for applications.")
         if j["app"] in APPLIED:

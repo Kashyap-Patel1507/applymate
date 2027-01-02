@@ -93,6 +93,26 @@ def _link_loop(settings, db, http, stop) -> None:
             log.exception("link check failed")
 
 
+def _ai_loop(settings, db, stop) -> None:
+    """Claude judges the titles of new jobs, beside the scans so that it never holds them up."""
+    from .ai_match import judge, on
+    from .docs.llm import LLMUnavailable
+    from .profiles import list_profiles
+    wait = 20.0
+    while not stop.wait(wait):
+        wait = 300.0
+        try:
+            for p in list_profiles(settings) if on(settings) else []:
+                n = judge(settings, db, p)
+                if n:
+                    click.echo(f"[{time.strftime('%H:%M:%S')}] matching: {n} job titles judged by meaning")
+        except LLMUnavailable as e:                      # a limit was reached, or nobody is signed in
+            log.warning("titles not judged", extra={"data": {"err": str(e)[:200]}})
+            wait = 1800.0
+        except Exception:
+            log.exception("judging titles failed")
+
+
 def watch(settings: Settings, db: DB, stop: threading.Event | None = None, parent: int | None = None) -> None:
     """Scan until `stop` is set, or until the process that started us (`parent`) is gone."""
     stop = stop or threading.Event()
@@ -106,6 +126,7 @@ def watch(settings: Settings, db: DB, stop: threading.Event | None = None, paren
             threading.Thread(target=_loop, args=(settings, db, http, s, stop), daemon=True, name=s).start()
         if settings.get("link_check", "enabled", default=True):
             threading.Thread(target=_link_loop, args=(settings, db, http, stop), daemon=True).start()
+        threading.Thread(target=_ai_loop, args=(settings, db, stop), daemon=True, name="ai").start()
         while not stop.wait(5):
             if parent and os.getppid() != parent:
                 stop.set()

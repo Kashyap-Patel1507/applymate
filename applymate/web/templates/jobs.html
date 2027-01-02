@@ -1,12 +1,13 @@
 {% extends "base.html" %}
-{% from "_macros.html" import job_card, field_options, country_select, currency_select %}
+{% from "_macros.html" import job_card %}
+{% from "_filters.html" import filters with context %}
 {% set active = 'jobs' %}
 {% block title %}Jobs · {{ p.name }}{% endblock %}
 {% block body %}
 <div class="feedhead">
   <nav class="tabs" aria-label="Job lists">
     {% for key, label in [('matches','Recommended'),('liked','Liked'),('applied','Applied'),('all','All jobs'),('flagged','Flagged'),('hidden','Hidden')] %}
-    <a href="?{{ qs(tab=key, page=None, sel=None) }}" class="{{ 'on' if tab == key }}">{{ label }}<span class="count">{{ total if tab == key else counts[key] }}</span></a>
+    <a href="?{{ qs(tab=key, page=None, sel=None) }}" class="{{ 'on' if tab == key }}">{{ label }}</a>
     {% endfor %}
   </nav>
 </div>
@@ -14,44 +15,13 @@
 {% if q.get('welcome') %}<div class="welcome">🎉 Welcome, {{ p.name.split(' ')[0] }}! These are the open jobs that fit your profile, best match first.
   Add more skills or past roles on your <a href="/p/{{ p.id }}/profile">Profile</a> page to sharpen them.</div>{% endif %}
 
-<p class="tabhelp muted">{{ {'matches': 'Open jobs that fit your profile, best match first.', 'liked': 'Jobs you tapped ♥ on.', 'applied': 'Jobs you applied to that are still open. The Tracker has all of them.',
-  'all': "Every open job ApplyMate has found, including ones that don't fit your profile. Those say why.",
-  'flagged': "Jobs in your area of work that ask for something your profile doesn't show, such as a licence or security clearance. Each says what, so you can check before applying.",
-  'hidden': 'Jobs you marked as not interested.'}[tab] }}{% if first %} Showing {{ first }}{{ ', from your settings' if p.data.browse_country else ', from your location' }}. <a href="/p/{{ p.id }}/profile#looking">Change</a>{% endif %}</p>
-
-<form class="filterbar" method="get"{% if locate %} data-locate{% endif %}>
-  {% if first %}<input type="hidden" name="auto" value="{{ first }}">{% endif %}
-  <input type="hidden" name="tab" value="{{ tab }}">
-  <div class="fb-search">
-    <input name="keywords" placeholder="Search title, skill or company" value="{{ params.keywords }}" aria-label="Title or keyword">
-    <input name="location" placeholder="City, state, country or remote" value="{{ params.location }}" aria-label="Location">
-    <button class="btn dark">Search</button>
-  </div>
-  <div class="fb-chips">
-    {{ country_select(params, 'All countries', 'any') }}
-    <select name="posted_within_days" aria-label="Date posted" class="{{ 'set' if params.posted_within_days }}"><option value="">Date posted</option>
-      {% for d, l in [(1,'Past 24 hours'),(3,'Past 3 days'),(7,'Past week'),(30,'Past month')] %}<option value="{{ d }}" {{ 'selected' if params.posted_within_days == d }}>{{ l }}</option>{% endfor %}</select>
-    <select name="seniority" aria-label="Experience level" class="{{ 'set' if params.seniority }}"><option value="">Experience level</option>{% for s in SENIORITIES %}<option value="{{ s }}" {{ 'selected' if params.seniority == s }}>{{ s | nice }}</option>{% endfor %}</select>
-    <select name="job_type" aria-label="Job type" class="{{ 'set' if params.job_type }}"><option value="">Job type</option>{% for t in JOB_TYPES %}<option value="{{ t }}" {{ 'selected' if params.job_type == t }}>{{ t | nice }}</option>{% endfor %}</select>
-    <select name="work_mode" aria-label="Work mode" class="{{ 'set' if params.work_mode }}"><option value="">Remote / on-site</option>{% for w in ['remote','hybrid','on-site'] %}<option value="{{ w }}" {{ 'selected' if params.work_mode == w }}>{{ w | nice }}</option>{% endfor %}</select>
-    <select name="field" aria-label="Field" class="{{ 'set' if params.field }}"><option value="">Industry</option>{{ field_options(params.field) }}</select>
-    <input name="min_pay" type="number" step="0.01" min="0" placeholder="Min pay" value="{{ params.min_pay or '' }}" aria-label="Minimum pay (20 = $/hr, 60000 = $/yr)" title="20 = per hour · 60000 = per year" class="{{ 'set' if params.min_pay }}">
-    {{ currency_select(params) }}
-    <input name="min_score" type="number" min="0" max="100" placeholder="Min match %" value="{{ params.min_score if params.min_score is not none else '' }}" aria-label="Minimum match" class="{{ 'set' if params.min_score is not none }}">
-    <select name="status" aria-label="Status" class="{{ 'set' if params.status }}"><option value="">Any status</option>{% for s in STATUSES %}<option value="{{ s }}" {{ 'selected' if params.status == s }}>{{ s | nice }}</option>{% endfor %}</select>
-    <label class="chkchip {{ 'set' if q.get('hide_applied') }}"><input type="checkbox" name="hide_applied" value="1" {{ 'checked' if q.get('hide_applied') }}> Hide applied</label>
-    <label class="chkchip {{ 'set' if q.get('hide_reposts') }}"><input type="checkbox" name="hide_reposts" value="1" {{ 'checked' if q.get('hide_reposts') }}> Hide reposts</label>
-    <a href="/p/{{ p.id }}/jobs?tab={{ tab }}" class="clear">Clear</a>
-  </div>
-</form>
+{{ filters(params, q, qs, '/p/' ~ p.id ~ '/jobs?tab=' ~ tab, tab=tab, locate=locate, mine=True) }}
 
 <div class="feedwrap">
   <section class="feedcol">
     <a class="freshbar" data-fresh="{{ latest_id }}" href="?{{ qs(page=None, sel=None) }}" hidden></a>
     <div class="feedmeta">
-      <span class="muted">{{ total }} job{{ '' if total == 1 else 's' }}{% if tab == 'matches' %} matched to you{% endif %}{% if last_scan %} · last scan finished {{ last_scan | ago }}{% endif %}</span>
-      {% set day = params.posted_within_days == 1 %}
-      <a class="daychip {{ 'on' if day }}" href="?{{ qs(posted_within_days=None if day else 1, page=None, sel=None) }}">Last 24 hours{{ ' ✕' if day }}</a>
+      <span class="muted">{{ total }} job{{ '' if total == 1 else 's' }}{% if tab == 'matches' %}{% if n_fit == total %} matched to you{% else %}, {{ n_fit }} matched to you{% endif %}{% endif %}{% if last_scan %} · last scan finished {{ last_scan | ago }}{% endif %}</span>
       {% set cur = q.get('sort', 'score') %}
       <label class="sortsel">Sort by
         <select data-nav aria-label="Sort by">
@@ -59,6 +29,8 @@
           <option value="?{{ qs(sort=key, dir=d, page=None, sel=None) }}" {{ 'selected' if cur == key }}>{{ label }}</option>{% endfor %}
         </select></label>
     </div>
+    {% if asking %}<p class="alike sm muted" data-similar="/p/{{ p.id }}/similar?{{ {'q': params.keywords} | urlencode }}" aria-live="polite">✦ Looking for other job titles that mean the same…</p>
+    {% elif n_alike %}<p class="alike sm muted">✦ Includes {{ n_alike }} job{{ '' if n_alike == 1 else 's' }} with other titles for the same kind of work.</p>{% endif %}
     <div class="feed">
       {% for r in rows %}
       {{ job_card(p, r) }}
@@ -69,7 +41,10 @@
         {% elif tab == 'hidden' %}<b>No hidden jobs.</b>
         {% elif tab == 'matches' and not params.keywords and not params.location and counts.matches == 0 %}<b>No matches yet.</b><br>
           Your profile is still thin. Add skills and target titles on your <a href="/p/{{ p.id }}/profile">Profile</a>, or browse <a href="?tab=all">All jobs</a>.
-        {% else %}<b>No openings match.</b><br>Try a country as the location, clear some filters, or check All jobs.{% endif %}
+        {% elif wider %}{% set d = params.posted_within_days %}<b>Nothing new in the past {{ {1: '24 hours', 7: 'week', 30: 'month'}.get(d, d ~ ' days') }}.</b><br>
+          You have {{ wider.n }} {{ 'match' if tab == 'matches' else 'job' }}{{ '' if wider.n == 1 else 'es' if tab == 'matches' else 's' }} {{ wider.when }}.<br>
+          <a class="btn primary" href="?{{ qs(posted_within_days=wider.days, page=None, sel=None) }}">Show {{ 'it' if wider.n == 1 else 'them' }}</a>
+        {% else %}<b>No openings match.</b><br>Clear some filters, or check All jobs.{% endif %}
       </div>
       {% endfor %}
     </div>

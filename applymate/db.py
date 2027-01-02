@@ -130,6 +130,12 @@ CREATE TABLE IF NOT EXISTS auto_applications (
   state TEXT NOT NULL, note TEXT, updated_at TEXT, sent_at TEXT,
   PRIMARY KEY (profile_id, job_id)
 );
+CREATE TABLE IF NOT EXISTS ai_fit (                 -- Claude's view of a job title, for what this person wants (ai_match.py)
+  profile_id TEXT NOT NULL, title TEXT NOT NULL, about TEXT NOT NULL, fit INTEGER NOT NULL, field TEXT, at TEXT NOT NULL,
+  PRIMARY KEY (profile_id, title)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_fit_title ON ai_fit(title, field);
+CREATE TABLE IF NOT EXISTS ai_similar (query TEXT PRIMARY KEY, titles_json TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS job_marks (
   profile_id TEXT NOT NULL, job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   liked INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT,

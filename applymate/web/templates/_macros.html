@@ -93,7 +93,7 @@
     <div class="jc-top">
       <span class="pill {{ 'repost' if j.reposted else 'time' }}">{{ j | posted }}{% if j | posted_more %} · {{ j | posted_more }}{% endif %}</span>
       {% set ck = checked(j.id) %}{% if ck %}<span class="pill {{ 'seen' if ck.recent else 'dead' }}" title="{{ "ApplyMate found this job on the employer's own hiring site." if ck.recent else "The employer's site hasn't confirmed this job lately. Open it to check it's still there." }}">{{ '✓ On employer site ' ~ ck.day if ck.recent else 'Last confirmed ' ~ ck.day }}</span>{% endif %}
-      {% if j.status and j.status != 'open' %}<span class="pill dead">No longer listed</span>{% endif %}
+      {% if j | unconfirmed %}<span class="pill unsure" title="Found on {{ j | unconfirmed }}. ApplyMate hasn't seen it on the employer's own site, so check it's still open there.">Not confirmed on employer site</span>{% elif j.status and j.status != 'open' %}<span class="pill dead">No longer listed</span>{% endif %}
       {% if j.deadline %}<span class="pill dead">Closes {{ j.deadline }}</span>{% endif %}
       {% if j.flagged %}<span class="pill flagp">⚑ Flagged</span>{% endif %}
       {% if not public and (j.app_status or 'new') != 'new' %}<span class="pill stp">{{ j.app_status | nice }}</span>{% endif %}

@@ -172,3 +172,52 @@ def test_fields_that_were_split_still_work(settings, fields):
     assert {"banking", "legal"} <= set(fields_for("business-finance"))
     listed = [f for _, ids in INDUSTRIES.values() for f in ids]
     assert sorted(listed) == sorted(fields)                               # every field can be picked, once
+
+
+def test_claude_judges_titles_by_meaning(settings, db, fields, profile, monkeypatch):
+    from applymate import ai_match as A
+    from applymate.pipeline import score_profile
+    profile.data.update(target_titles=["Data Analyst"], fields=["data-analytics"], job_types=["co-op"], seniority=["student"], exclude_keywords=[])
+    body = "4 month work term for students."
+    ids = {t: job_row(db, settings, fields, t, body, loc="Toronto, ON")[0]["id"] for t in
+           ("Insights and Reporting Co-op", "Analyst Co-op, Front End Checkout", "Data Analyst Co-op")}
+    score_profile(settings, db, profile)
+    asked = []
+
+    def fake(system, user, model, effort, settings=None, schema=None):
+        asked.append(user)
+        lines = user.split("<titles>\n")[1].split("\n</titles>")[0].split("\n")
+        return {"jobs": [{"n": int(x.split(".")[0]), "fit": 2, "field": "data-analytics"} for x in lines if "Insights" in x] + [{"n": 99, "fit": 2, "field": "x"}]}
+    assert A.judge(settings, db, profile) == 0                       # no Claude here: words alone decide, as before
+    monkeypatch.setattr(A, "backend", lambda s: "api")
+    monkeypatch.setattr(A, "call_claude", fake)
+    n = A.judge(settings, db, profile)
+    row = lambda t: db.one("SELECT kept, drop_reason FROM profile_jobs WHERE job_id=?", (ids[t],))
+    assert n == 3 and row("Insights and Reporting Co-op")["kept"] == 1
+    assert row("Data Analyst Co-op")["kept"] == 1                    # its title says what was asked for: a "no" doesn't count
+    assert row("Analyst Co-op, Front End Checkout")["kept"] == 0
+    assert A.judge(settings, db, profile) == 0 and len(asked) == 1   # each title once
+    assert "jordan" not in asked[0].lower() and "@" not in asked[0]  # nothing about who it is
+    profile.data["target_titles"] = ["Cook"]                         # other wishes: judged again
+    assert A.fits(db, profile, settings) == {} and A.waiting(db, profile, settings)
+
+
+def test_a_search_also_finds_other_names_for_the_same_work(settings, db, fields, profile, monkeypatch):
+    import time
+    from applymate import ai_match as A
+    from applymate.search import SearchParams, search
+    for t in ("Data Analyst", "Business Intelligence Specialist", "Cook"):
+        job_row(db, settings, fields, t, "Work with us.", loc="Toronto, ON")
+    find = lambda: sorted(j["title"] for j in search(db, settings, None, SearchParams(keywords="data analyst")))
+    assert find() == ["Data Analyst"] and A.look_up(settings, db, "data analyst") is False
+    monkeypatch.setattr(A, "backend", lambda s: "api")
+    monkeypatch.setattr(A, "call_claude", lambda *a, **k: {"titles": ["Business Intelligence Specialist", "Spécialiste données", ""]})
+    assert A.look_up(settings, db, "Data Analyst") is True
+    for _ in range(100):
+        if A.similar(db, "data analyst") is not None:
+            break
+        time.sleep(0.02)
+    job_row(db, settings, fields, "Spécialiste en données", "Travail.", loc="Montreal, QC")
+    assert find() == ["Business Intelligence Specialist", "Data Analyst", "Spécialiste en données"]
+    assert A.look_up(settings, db, "data analyst") is False          # kept: not asked again
+

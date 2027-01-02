@@ -11,7 +11,7 @@
     <div class="stepno">1</div>
     <div class="grow">
       <h2>Start from your resume <span class="muted sm">(optional, recommended)</span></h2>
-      <form method="post" action="/signup/resume" enctype="multipart/form-data" class="inline">
+      <form{% if not parsed and not error %} data-locate{% endif %} method="post" action="/signup/resume" enctype="multipart/form-data" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="file" name="resume" accept="application/pdf" required aria-label="Resume PDF">
         <button class="btn" data-loading="Reading…">Read my resume</button>

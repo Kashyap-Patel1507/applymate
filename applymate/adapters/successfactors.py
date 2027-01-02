@@ -2,7 +2,7 @@
 
 Board config: {ats: successfactors, host: jobs.example.com, location: Canada}
 List:   https://{host}/search/?q=&locationsearch=Canada&startrow={n}
-        or https://{host}/sitemap.xml where the search page fills in its list with a script
+        or https://{host}/sitemap.xml (a site map or a job feed) where the search page fills in its list with a script
 Detail: https://{host}/job/<slug>/<id>/   (JSON-LD or itemprop markup)
 """
 from __future__ import annotations
@@ -52,6 +52,20 @@ def printed_locations(html: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def from_feed(item: str) -> tuple[str, list[str], str]:
+    """Title, location and description of one <item>: <title>Analyst (Ottawa, ON, CA, K1P 5T8)</title>. Its expiry date is
+    only when the feed entry lapses, not a deadline."""
+    def tag(name):
+        m = re.search(rf"<{name}>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</{name}>", item, re.S)
+        return unescape(m.group(1)).strip() if m else ""
+    place = tag("g:location")
+    title = tag("title").removesuffix(f"({place})").strip() if place else tag("title")
+    bits = [x.strip() for x in place.split(",")]
+    if len(bits) > 2:                                # city, region, country, postal code
+        bits = [*bits[:2], "Canada" if bits[2] in ("CA", "CAN") else bits[2]]
+    return title, [", ".join(bits)] if place else [], tag("description")
+
+
 def _date(v: str | None) -> str | None:
     """'Thu Dec 24 00:00:00 UTC 2026' -> '2026-12-24'."""
     try:
@@ -94,6 +108,14 @@ class SuccessFactorsAdapter(Adapter):
             for u in dict.fromkeys(unescape(x.strip()) for x in re.findall(r"<loc>(.*?)</loc>", xml, re.S)):
                 if re.search(JOB_LINK, u):
                     yield listed(u)
+            for item in re.findall(r"<item>(.*?)</item>", xml, re.S):       # newer sites: a feed with every job in it
+                link = re.search(r"<link>\s*(\S+?)\s*</link>", item)
+                u = unescape(link.group(1)) if link else ""
+                if re.search(JOB_LINK, u) and u not in seen:
+                    job = listed(u)
+                    job.title, job.locations, job.description_html = from_feed(item)
+                    job.needs_detail = False         # the feed has it all; these sites' job pages leave out the place
+                    yield job
 
     def fetch_detail(self, ctx, job):
         html = ctx.http.get(job.detail_ref).text

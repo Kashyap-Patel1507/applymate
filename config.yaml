@@ -19,7 +19,7 @@ http:
   max_workers: 6                  # parallel hosts (each host is still rate-limited)
 
 fetch:
-  countries: []                    # empty: jobs from every country; or a list such as [Canada, United States]
+  countries: profiles              # the countries people picked in their profiles; or a list such as [Canada, United States]; []: every country
   new_details_per_pass: 200        # job pages opened per site in one pass; the rest follow in the next passes
   fetch_details_for_new_only: true
   workday:
@@ -42,6 +42,7 @@ fetch:
       ashby: 10
       workable: 10
       internlist: 60
+      jobbank: 60
 
 link_check:                        # re-open each job's employer page; close jobs that are gone
   enabled: true
@@ -49,8 +50,8 @@ link_check:                        # re-open each job's employer page; close job
   every_days: 3                    # re-check a job at most this often
 
 aggregators:                       # discovery only; off unless enabled here
-  jobbank:
-    enabled: false
+  jobbank:                        # Government of Canada, with jobs from other boards too; its robots.txt asks for 5 s between requests
+    enabled: true
   adzuna:                         # official API; keys in env ADZUNA_APP_ID / ADZUNA_APP_KEY
     enabled: false
     max_calls: 20                 # API calls per fetch run (each page = 1 call)
@@ -83,6 +84,11 @@ sources:                           # set false to disable an ATS adapter globall
   adp: true
   html_jsonld: true
   gc_jobs: true
+
+ai_matching:                       # Claude judges job titles by meaning and finds similar titles for a search (see ai_match.py)
+  enabled: true                    # needs an API key, or Claude Code signed in on this computer (tailoring.claude_code)
+  effort: low
+  titles_per_day: 6000             # most titles judged in 24 hours, per person; each title is judged once
 
 scoring:
   weights:

@@ -30,11 +30,11 @@ def test_params_from_form():
     assert SearchParams.from_dict({}).is_blank()
 
 
-def test_industry_filter_groups_detailed_fields():
+def test_industry_filter_groups_detailed_fields(db):
     from applymate.search import SearchParams, _sql_filter, fields_for
     assert fields_for("tech") == ["software", "data-analytics", "ai-ml", "cybersecurity"]
     assert fields_for("software") == ["software"] and fields_for("") == []
-    where, args = _sql_filter(SearchParams(field="healthcare"))
+    where, args = _sql_filter(SearchParams(field="healthcare"), db)
     assert "j.field IN (?,?)" in where and args[-2:] == ["healthcare-nursing", "allied-health-pharmacy"]
 
 
@@ -47,3 +47,12 @@ def test_find_understands_words(settings, db, fields):
     assert find("software developer windsor") == set()
     assert "Javascript Tutor" not in find("java") and find("rn") == {"Registered Nurse"} == find("nurses")
     assert find("internship") == {"Marketing Intern", "Finance Co-op"}
+
+
+def test_student_and_term_words_go_by_what_the_job_is(settings, db, fields):
+    for t, d in [("Software Developer, Early Careers", "Co-op work term, summer 2027, 4 months."), ("Developer Intern (Fall 2027)", "Internship."),
+                 ("Developer Intern (2027)", "Internship."), ("Senior Developer", "We had a great summer 2027 plan. 8 years of experience.")]:
+        job_row(db, settings, fields, t, d, loc="Toronto, ON", company=t + " Inc")
+    db.x("UPDATE jobs SET term_start='2027-05', seniority='student' WHERE title LIKE '%Early Careers'")
+    found = {r["title"] for r in search(db, settings, None, SearchParams(keywords="developer coop 2027 summer"))}
+    assert found == {"Software Developer, Early Careers", "Developer Intern (2027)"}

@@ -132,8 +132,10 @@ def experience_years(master: dict) -> float:
 
 
 class ProfileMatcher:
-    def __init__(self, profile: Profile | None, settings=None, keyword_mode_terms: list[str] | None = None):
+    def __init__(self, profile: Profile | None, settings=None, keyword_mode_terms: list[str] | None = None,
+                 fits: dict[str, int] | None = None):
         self.p = profile
+        self.fits = fits or {}                   # title -> how well Claude says the work fits (ai_match.py)
         w = (settings.get("scoring", "weights", default=None) if settings else None) or DEFAULT_WEIGHTS
         self.weights = {**DEFAULT_WEIGHTS, **w}
         self.penalty = float(settings.get("scoring", "flag_penalty", default=15)) if settings else 15.0
@@ -282,9 +284,15 @@ class ProfileMatcher:
         kws = keywords if keywords is not None else [Keyword(**k) for k in (job.get("keywords") or [])]
         jd_norm = norm(f"{job.get('title', '')}\n{jd_text}")
         title_s, _ = title_similarity(job.get("title") or "", self.targets)
+        named = title_s >= 0.75                  # the title says what they asked for, so no judgement is needed
+        fit = self.fits.get(job.get("title") or "")
+        if fit:
+            title_s = max(title_s, 0.9 if fit == 2 else 0.6)
         skills_s, matched, missing = self._skills(job, kws, jd_norm)
         loc_s, loc_drop = self._location_score(job)
         jt_s, sen_s, f_s = self._job_type_ok(job), self._seniority_ok(job), self._field_ok(job)
+        if fit:
+            f_s = max(f_s, 1.0 if fit == 2 else 0.6)
         creds = job.get("credentials") or []
         req = {c["name"] for c in creds if c.get("required")}
         missing_creds = sorted(req - self.held)
@@ -337,7 +345,9 @@ class ProfileMatcher:
             core = jt_s >= 0.8 and sen_s >= 0.5 and f_s >= 0.6
             title_hit = title_s >= 0.75 or any(contains_phrase(norm(job.get("title") or ""), s)
                                                for s in self.skills if len(norm(s)) > 2)
-            if not (core or title_hit):
+            if fit == 0 and not named:
+                drop = "a different kind of work than you're looking for"
+            elif not (core or title_hit or fit and jt_s >= 0.8 and sen_s >= 0.5):
                 drop = "type/seniority/field don't match and title doesn't match"
         if not drop and job.get("job_type") in ("co-op", "internship"):
             if self.terms and job.get("term_start") and job["term_start"] not in self.terms:

@@ -1,0 +1,25 @@
+{# The filters of both job lists: search, and every filter in one row under it; each works as soon as it is changed. #}
+{% from "_macros.html" import field_options %}
+{% macro pick(name, label, blank, options, chosen) %}<select name="{{ name }}" aria-label="{{ label }}" class="{{ 'set' if chosen }}"><option value="">{{ blank }}</option>{% for o in options %}{% set v, t = (o, o | nice) if o is string else o %}<option value="{{ v }}" {{ 'selected' if chosen == v }}>{{ t }}</option>{% endfor %}</select>{% endmacro %}
+{% macro filters(params, q, qs, clear, tab='', locate=False, mine=False) %}
+{% set on = params.posted_within_days or params.job_type or params.seniority or params.work_mode or params.field or params.keywords or params.location or q.get('hide_reposts') or (mine and (params.status or q.get('hide_applied'))) %}
+<form class="filterbar" method="get"{% if locate %} data-locate{% endif %}>
+  {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+  <div class="fb-search">
+    <label class="fb-in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input name="keywords" placeholder="Job title, skill or company" value="{{ params.keywords }}" aria-label="Title or keyword"></label>
+    <label class="fb-in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><input name="location" placeholder="City or remote" value="{{ params.location }}" aria-label="Location"></label>
+    <button class="btn dark">Search</button>
+  </div>
+  <div class="fb-row">
+    {{ pick('posted_within_days', 'Date posted', 'Any date', [(1,'Past 24 hours'),(3,'Past 3 days'),(7,'Past week'),(30,'Past month')], params.posted_within_days) }}
+    {{ pick('job_type', 'Job type', 'All job types', JOB_TYPES, params.job_type) }}
+    {{ pick('seniority', 'Experience level', 'Any level', SENIORITIES, params.seniority) }}
+    {{ pick('work_mode', 'Workplace', 'Any workplace', ['remote', 'hybrid', 'on-site'], params.work_mode) }}
+    <select name="field" aria-label="Industry" class="{{ 'set' if params.field }}"><option value="">All industries</option>{{ field_options(params.field) }}</select>
+    {% if mine %}{{ pick('status', 'Application status', 'Any status', STATUSES, params.status) }}
+    <label class="fb-tick"><input type="checkbox" name="hide_applied" value="1" {{ 'checked' if q.get('hide_applied') }}>Hide applied</label>{% endif %}
+    <label class="fb-tick"><input type="checkbox" name="hide_reposts" value="1" {{ 'checked' if q.get('hide_reposts') }}>Hide reposts</label>
+    {% if on %}<a class="clear" href="{{ clear }}">Clear all</a>{% endif %}
+  </div>
+</form>
+{% endmacro %}

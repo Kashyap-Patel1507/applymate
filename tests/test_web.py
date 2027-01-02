@@ -340,7 +340,7 @@ def test_every_tab_lists_and_explains(local, db, settings, fields, profile):
     job_row(db, settings, fields, "Data Analyst", "SQL, Power BI. Must hold a security clearance.", company="Guard Co")
     score_profile(settings, db, profile)
     page = c.get("/p/jordan/jobs?tab=all").text
-    assert "Senior Director, Sales" in page and "Not in your matches" in page and "Every open job" in page
+    assert "Senior Director, Sales" in page and "Not in your matches" in page and 'class="count"' not in page and "tabhelp" not in page
     flagged = c.get("/p/jordan/jobs?tab=flagged").text
     assert "Guard Co" in flagged and "security clearance" in flagged.lower() and "Check it before you apply" in flagged
     find = c.get("/p/jordan/search?run=1&keywords=sales").text
@@ -388,7 +388,7 @@ def test_reposted_label_and_hide_filter(local, db, settings, fields):
     def add(title, listings, posted=2):               # listings: (first seen days ago, still active)
         j, _ = job_row(db, settings, fields, title, "SQL", company=title + " Co")
         db.x("UPDATE jobs SET first_seen=?, posted_at=?, posted_ts=NULL WHERE id=?",
-             (ago(max(d for d, _a in listings)), ago(posted)[:10], j["id"]))
+             (ago(max(d for d, _a in listings)), (datetime.now().date() - timedelta(days=posted)).isoformat(), j["id"]))
         db.x("DELETE FROM job_sources WHERE job_id=?", (j["id"],))
         for n, (d, active) in enumerate(listings):
             db.x("INSERT INTO job_sources (job_id, source, board_key, external_id, url, is_employer_ats, first_seen,"
@@ -423,7 +423,8 @@ def test_original_date_in_the_posting_wins_over_a_restamped_feed(local, db, sett
     assert "Posted 1 week ago · reposted today" in page.replace("Today", "today") and "Posting date unknown · found" in page
     for url in ("/jobs?posted_within_days=1", "/p/jordan/jobs?tab=all&posted_within_days=1"):
         page = c.get(url).text
-        assert "Honest Dev" in page and "Restamped Dev" not in page and "Undated Dev" not in page
+        assert "Honest Dev" in page and "Restamped Dev" in page and "Undated Dev" not in page          # reposted today counts as new
+        assert "Restamped Dev" not in c.get(url + "&hide_reposts=1").text
     page = c.get("/jobs?hide_reposts=1").text
     assert "Restamped Dev" not in page and "Undated Dev" in page
 
@@ -523,16 +524,96 @@ def test_jobs_open_with_the_country_the_person_is_in(local, settings, db, fields
     assert seen(every) == (True, True) and "data-locate" in c.get(every).text        # not known yet: everything
     c.cookies.set("tz", "Asia%2FKolkata")
     page = c.get(every).text
-    assert seen(every) == (False, True) and "Showing India, from your location" in page and 'value="India" selected' in page
-    assert seen("/jobs") == (False, True)
-    assert seen(every + "&country=any") == (True, True) and seen(every + "&country=Canada") == (True, False)      # what they pick wins
-    assert seen(every + "&country=India&auto=India&location=Windsor") == (True, False)                            # and so does a typed place
+    assert seen(every) == (False, True) and 'name="country"' not in page
+    assert seen("/jobs") == (False, True) and "Showing jobs in India" in c.get("/jobs").text
+    assert seen(every + "&country=Canada") == (False, True)                          # an old link: the country comes from the profile
+    assert seen(every + "&location=Windsor") == seen("/jobs?location=Canada") == (True, False)                    # a typed place wins
     assert seen("/p/jordan/jobs") == (True, False)                                   # India isn't where this person can work
     tok = csrf_of(c.get("/p/jordan/profile").text)
     form = {"csrf": tok, "target_titles": "Data Analyst", "skills": "SQL", "countries": "Canada", "browse_country": "Canada"}
     c.post("/p/jordan/profile", data=form)
-    assert seen(every) == (True, False) and "Showing Canada, from your settings" in c.get(every).text
+    assert seen(every) == (True, False)
     c.post("/p/jordan/profile", data={**form, "browse_country": "any"})
     assert seen(every) == (True, True)
     c.post("/p/jordan/profile", data={**form, "browse_country": "auto"})
     assert seen(every) == (False, True)
+
+
+def test_an_empty_day_says_what_a_longer_time_shows(local, db):
+    from datetime import timedelta
+    from applymate.util import today
+    c, jid = local
+    db.x("UPDATE jobs SET posted_at=?, posted_ts=NULL, first_posted=NULL WHERE id=?", ((today() - timedelta(days=5)).isoformat(), jid))
+    page = c.get("/p/jordan/jobs?posted_within_days=1").text
+    assert "Nothing new in the past 24 hours." in page and "You have 1 match from the past week." in page and "posted_within_days=7" in page
+    assert "Acme Bank" in c.get("/p/jordan/jobs?posted_within_days=7").text
+    db.x("UPDATE jobs SET posted_at='2020-01-01' WHERE id=?", (jid,))
+    assert "from any date" in c.get("/p/jordan/jobs?posted_within_days=30").text
+    assert "No openings match" in c.get("/p/jordan/jobs?posted_within_days=1&keywords=plumber").text
+
+
+def test_every_filter_is_on_the_page_and_shows_what_is_chosen(local):
+    c, _ = local
+    plain = c.get("/p/jordan/jobs?tab=all").text
+    assert "Clear all" not in plain and "All filters" not in plain and "<details class=\"fb" not in plain
+    for url in ("/p/jordan/jobs?tab=all&", "/jobs?"):
+        page = c.get(url + "work_mode=remote&seniority=student&hide_reposts=1&min_pay=25&currency=USD&min_score=90&country=India").text
+        assert "Clear all" in page and 'value="remote" selected' in page and 'value="student" selected' in page
+        assert 'name="hide_reposts" value="1" checked' in page
+        for name in ("keywords", "location", "posted_within_days", "job_type", "seniority", "work_mode", "field", "hide_reposts"):
+            assert page.count(f'name="{name}"') == 1, name
+        for name in ("country", "min_pay", "currency", "min_score"):                           # set in the profile, or not at all
+            assert f'name="{name}"' not in page, name
+
+
+def test_sign_up_starts_with_the_country_the_person_is_in(local):
+    c, _ = local
+    c.cookies.clear()
+    assert "data-locate" in c.get("/signup").text
+    c.cookies.set("tz", "Asia%2FKolkata")
+    assert 'name="countries" value="India"' in c.get("/signup").text
+
+
+def test_intern_list_jobs_are_shown_with_a_label_and_never_auto_applied(local, db, settings, profile):
+    c, jid = local
+    from applymate.autoapply.service import CantApply, Service
+    from applymate.pipeline import score_profile
+    from applymate.util import now_iso
+
+    def board_only(source, seen):
+        db.x("UPDATE jobs SET status='unverified', source=?, last_seen=? WHERE id=?", (source, seen, jid))
+        return c.get("/jobs").text, c.get("/p/jordan/jobs?tab=all").text
+    title = db.one("SELECT title FROM jobs WHERE id=?", (jid,))["title"]
+    for page in board_only("internlist", now_iso()):
+        assert title in page and "Not confirmed on employer site" in page and "No longer listed" not in page
+    db.x("DELETE FROM profile_jobs")
+    assert score_profile(settings, db, profile) == 1                      # it gets a score like any other job
+    pane = c.get(f"/p/jordan/job/{jid}/pane").text
+    assert "data-auto>" not in pane and "Auto apply is off for it" in pane and "data-apply-mode" in pane
+    with pytest.raises(CantApply, match="own site"):
+        Service(settings, db).add(profile, jid)
+    for source, seen in (("internlist", "2026-01-01T00:00:00+00:00"), ("workday", now_iso())):     # gone from the list; gone from the employer
+        assert all(title not in page for page in board_only(source, seen))
+
+
+def test_a_search_says_when_similar_titles_are_looked_up(local, db, monkeypatch):
+    c, _ = local
+    from applymate import ai_match as A
+    assert "data-similar" not in c.get("/p/jordan/jobs?keywords=reporting").text           # no Claude here
+    monkeypatch.setattr(A, "look_up", lambda *a: True)
+    assert 'data-similar="/p/jordan/similar?q=reporting"' in c.get("/p/jordan/jobs?keywords=reporting").text
+    assert c.get("/p/jordan/similar?q=reporting").json() == {"ready": False}
+    monkeypatch.undo()
+    db.x("INSERT INTO ai_similar VALUES ('reporting', '[\"data analyst\"]', 'x')")
+    page = c.get("/p/jordan/jobs?tab=all&keywords=reporting").text
+    assert "Includes 1 job with other titles" in page and "Data Analyst Co-op" in page
+
+
+def test_a_typed_search_in_recommended_shows_everything_and_matches_first(local, db, settings, fields, profile):
+    from applymate.pipeline import score_profile
+    c, _ = local
+    job_row(db, settings, fields, "Senior Director, Data Analytics", "15 years of experience.", company="Far Co")
+    score_profile(settings, db, profile)
+    assert "Far Co" not in c.get("/p/jordan/jobs").text
+    page = c.get("/p/jordan/jobs?keywords=data+analytics").text
+    assert "Acme Bank" in page and page.index("Acme Bank") < page.index("Far Co") and "1 matched to you" in page

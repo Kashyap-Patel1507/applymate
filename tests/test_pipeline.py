@@ -109,3 +109,22 @@ def test_a_job_that_opens_again_does_not_rescore_the_others(settings, db, fields
     assert score_profile(settings, db, profile) == 1                       # only the one that is out of date
     os.utime(profile.path("profile.yaml"), (time.time() + 3600,) * 2)
     assert score_profile(settings, db, profile) == 3                       # a changed profile: all of them
+
+
+def test_only_the_countries_people_picked_are_read(settings, db, profile, monkeypatch):
+    from applymate import pipeline
+    from applymate.models import RawJob
+    assert pipeline.scan_countries(settings) == ["Canada"]                # what the one person here picked
+
+    class P:
+        def __init__(self, *c): self.data = {"countries": list(c)}
+    monkeypatch.setattr(pipeline, "list_profiles", lambda s: [P("Canada"), P("India", "Canada")])
+    assert pipeline.scan_countries(settings) == ["Canada", "India"]       # a new person's country is added
+    monkeypatch.setattr(pipeline, "list_profiles", lambda s: [P("Canada"), P()])
+    assert pipeline.scan_countries(settings) == []                        # someone is open to every country
+
+    def job(*places):
+        return RawJob(source="x", company="A", board_key="x:a:a", external_id="1", title="T", url="u", locations=list(places))
+    away = [pipeline.elsewhere(job(*p), ["Canada"]) for p in
+            (["Austin, TX"], ["Austin, TX", "Toronto, ON"], ["3 Locations"], [], ["Toronto, ON"])]
+    assert away == [True, False, False, False, False]                     # anything unclear is still opened

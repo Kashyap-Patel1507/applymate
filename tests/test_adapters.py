@@ -141,7 +141,7 @@ def test_oracle_shape(settings):
 
 def test_aggregators_off_by_default_and_terms_gate(settings):
     from applymate.adapters.base import AdapterError
-    for name in ("jobbank", "indeed", "linkedin"):
+    for name in ("adzuna", "indeed", "linkedin"):
         try:
             list(get_adapter(name).fetch(ctx(settings, {}), {"name": name, "key": name}, {"ats": name}))
             assert False
@@ -396,3 +396,64 @@ def test_dates_published_only_on_the_job_page(settings):
         c, CO, {"ats": "taleo", "host": "x.taleo.net", "section": "2", "portal": "1"}))).posted_at is None
     assert placeholder_date((date.today() - timedelta(days=730)).isoformat())
     assert not placeholder_date((date.today() - timedelta(days=20)).isoformat()) and not placeholder_date(None)
+
+
+def test_successfactors_job_feed(settings):
+    """Newer sites list nothing on the search page; their sitemap.xml is a feed with every job in it."""
+    feed = ('<?xml version="1.0"?><rss xmlns:g="http://base.google.com/ns/1.0"><channel><item>'
+            '<title>Analyst Intern (Summer 2027) &amp; Data (Calgary, AB, CA, T2P 1A1)</title>'
+            '<description><![CDATA[&lt;p&gt;Use SQL &amp;amp; Python.&lt;/p&gt;]]></description>'
+            '<link>https://jobs.acme.test/job/Calgary-Analyst-Intern-AB/123/</link><g:id>123</g:id>'
+            '<g:expiration_date>2027-01-31</g:expiration_date><g:location>Calgary, AB, CA, T2P 1A1</g:location></item></channel></rss>')
+    c = ctx(settings, {"sitemap.xml": feed, "/search/": "<html>jobResultsCardFields = []</html>"})
+    jobs = list(get_adapter("successfactors").fetch(c, {"name": "Acme", "key": "acme"}, {"ats": "successfactors", "host": "jobs.acme.test"}))
+    assert [(j.external_id, j.title, j.locations, j.needs_detail) for j in jobs] == \
+        [("123", "Analyst Intern (Summer 2027) & Data", ["Calgary, AB, Canada"], False)]
+    assert jobs[0].description_html == "<p>Use SQL &amp; Python.</p>" and jobs[0].deadline is None
+
+
+def test_workday_asks_for_the_countries_people_picked():
+    from applymate.adapters.workday import find_country_facet
+    cities = [{"facetParameter": "locationMainGroup", "values": [{"facetParameter": "locations", "values": [
+        {"descriptor": d, "id": d[:3]} for d in ("Toronto, ON", "McLean, VA", "Bangalore, India", "Calgary, AB")]}]}]
+    assert find_country_facet(cities, ["Canada"]) == ("locations", ["Tor", "Cal"])              # a site that only filters by city
+    assert find_country_facet(cities, ["India"]) == ("locations", ["Ban"])
+    assert find_country_facet(cities, ["Germany"]) is None
+    lands = [{"facetParameter": "Location_Country", "values": [{"descriptor": d, "id": d} for d in ("Canada", "India", "Peru")]}]
+    assert find_country_facet(lands, ["Canada", "India"]) == ("Location_Country", ["Canada", "India"])
+
+
+def test_job_bank(settings):
+    a = get_adapter("jobbank")
+    card = """<article id="article-5{n}" class="action-buttons"><a href="/jobsearch/jobposting/5{n};jsessionid=X" class="resultJobItem"><h3 class="title">
+      <span class="noctitle"> software developer </span></h3><ul><li class="date">December 31, 2026 </li><li class="business">Maple &amp; Co</li>
+      <li class="location"><span class="fas fa-map"></span> <span class="wb-inv">Location</span> Toronto (ON) </li></ul></a></article>"""
+    page = """<span class="orig-title-label">Title posted on ZipRecruiter -
+      </span>Backend Developer Co-op</span><h2 class="subtitle">Job details</h2><span class="hidden" property="description">&lt;p&gt;Build APIs in Python&lt;/p&gt;</span>
+      <div class="job-posting-detail-apply">Sign in</div>"""
+
+    class Web:
+        min_interval, asked = 1.0, []
+
+        def get(self, url, **kw):
+            self.asked.append(url)
+            return type("R", (), {"text": page if "/jobposting/" in url else card.format(n=1) + card.format(n=2)})
+    c = ctx(settings, {})
+    c.http, c.keywords, c.countries = Web(), ["Software Developer Intern"], ["Canada"]
+    jobs = list(a.fetch(c, {"name": "Jobbank", "key": "jobbank"}, {"ats": "jobbank"}))
+    j = jobs[0]
+    assert c.http.min_interval == 5.0 and "searchstring=software+developer&" in c.http.asked[0]
+    assert (j.company, j.locations, j.posted_at, j.external_id, j.is_employer_ats) == ("Maple & Co", ["Toronto, ON"], "2026-12-31", "51", False)
+    a.fetch_detail(c, j)
+    assert j.title == "Backend Developer Co-op" and "Build APIs in Python" in j.description_html and "Sign in" not in j.description_html
+    from applymate.http import FetchError
+    real = c.http.get
+
+    def get(url, **kw):
+        if "developer" in url:
+            raise FetchError("timed out")
+        return real(url, **kw)
+    c.http.get, c.keywords = get, ["Software Developer", "Cook"]
+    assert len(list(a.fetch(c, {"name": "Jobbank", "key": "jobbank"}, {"ats": "jobbank"}))) >= 2       # one slow search doesn't end the scan
+    c.countries = ["India"]
+    assert list(a.fetch(c, {"name": "Jobbank", "key": "jobbank"}, {"ats": "jobbank"})) == []

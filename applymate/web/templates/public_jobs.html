@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import job_card, field_options, country_select, currency_select %}
+{% from "_macros.html" import job_card %}
+{% from "_filters.html" import filters with context %}
 {% set active = 'browse' %}
 {% block title %}Browse jobs · ApplyMate{% endblock %}
 {% block body %}
@@ -8,35 +9,14 @@
   <p>Real openings straight from employer career sites. <a href="/signup">Sign up</a> and see which ones fit your resume best.</p>
 </section>
 
-<form class="filterbar" method="get"{% if locate %} data-locate{% endif %}>
-  {% if first %}<input type="hidden" name="auto" value="{{ first }}">{% endif %}
-  <div class="fb-search">
-    <input name="keywords" placeholder="Search title, skill or company" value="{{ params.keywords }}" aria-label="Title or keyword">
-    <input name="location" placeholder="City, state, country or remote" value="{{ params.location }}" aria-label="Location">
-    <button class="btn dark">Search</button>
-  </div>
-  <div class="fb-chips">
-    {{ country_select(params, 'All countries', 'any') }}
-    <select name="posted_within_days" aria-label="Date posted" class="{{ 'set' if params.posted_within_days }}"><option value="">Date posted</option>
-      {% for d, l in [(1,'Past 24 hours'),(3,'Past 3 days'),(7,'Past week'),(30,'Past month')] %}<option value="{{ d }}" {{ 'selected' if params.posted_within_days == d }}>{{ l }}</option>{% endfor %}</select>
-    <select name="seniority" aria-label="Experience level" class="{{ 'set' if params.seniority }}"><option value="">Experience level</option>{% for s in SENIORITIES %}<option value="{{ s }}" {{ 'selected' if params.seniority == s }}>{{ s | nice }}</option>{% endfor %}</select>
-    <select name="job_type" aria-label="Job type" class="{{ 'set' if params.job_type }}"><option value="">Job type</option>{% for t in JOB_TYPES %}<option value="{{ t }}" {{ 'selected' if params.job_type == t }}>{{ t | nice }}</option>{% endfor %}</select>
-    <select name="work_mode" aria-label="Work mode" class="{{ 'set' if params.work_mode }}"><option value="">Remote / on-site</option>{% for w in ['remote','hybrid','on-site'] %}<option value="{{ w }}" {{ 'selected' if params.work_mode == w }}>{{ w | nice }}</option>{% endfor %}</select>
-    <select name="field" aria-label="Field" class="{{ 'set' if params.field }}"><option value="">Industry</option>{{ field_options(params.field) }}</select>
-    <input name="min_pay" type="number" step="0.01" min="0" placeholder="Min pay" value="{{ params.min_pay or '' }}" aria-label="Minimum pay (20 = $/hr, 60000 = $/yr)" title="20 = per hour · 60000 = per year" class="{{ 'set' if params.min_pay }}">
-    {{ currency_select(params) }}
-    <label class="chkchip {{ 'set' if q.get('hide_reposts') }}"><input type="checkbox" name="hide_reposts" value="1" {{ 'checked' if q.get('hide_reposts') }}> Hide reposts</label>
-    <a href="/jobs" class="clear">Clear</a>
-  </div>
-</form>
+{{ filters(params, q, qs, '/jobs', locate=locate) }}
+{% if first %}<p class="alike sm muted">Showing jobs in {{ first }}, from your location. For another country, type it in the location box.</p>{% endif %}
 
 <div class="feedwrap">
   <section class="feedcol">
     <a class="freshbar" data-fresh="{{ latest_id }}" href="?{{ qs(page=None, sel=None) }}" hidden></a>
     <div class="feedmeta">
       <span class="muted">{{ total }} job{{ '' if total == 1 else 's' }}{% if last_scan %} · last scan finished {{ last_scan | ago }}{% endif %}</span>
-      {% set day = params.posted_within_days == 1 %}
-      <a class="daychip {{ 'on' if day }}" href="?{{ qs(posted_within_days=None if day else 1, page=None, sel=None) }}">Last 24 hours{{ ' ✕' if day }}</a>
       {% set cur = q.get('sort', 'posted') %}
       <label class="sortsel">Sort by
         <select data-nav aria-label="Sort by">

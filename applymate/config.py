@@ -39,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
              "min_interval_seconds": 1.0, "timeout_seconds": 30, "max_retries": 4,
              "backoff_base_seconds": 2.0, "max_retry_after_seconds": 120,
              "respect_robots": True, "robots_cache_hours": 24, "max_workers": 6},
-    "fetch": {"countries": [], "fetch_details_for_new_only": True,
+    "fetch": {"countries": "profiles", "fetch_details_for_new_only": True,
               "workday": {"page_size": 20, "max_full_board": 2500, "max_keyword_results": 400},
               "oracle": {"page_size": 25, "max_pages": 60},
               "html": {"max_detail_pages": 200},
